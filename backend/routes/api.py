@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import os
+from pathlib import Path
 import secrets
 import re
+import time
+import uuid
 from typing import Any
 
 from flask import Blueprint, current_app, jsonify, request, session
@@ -107,6 +112,156 @@ def auth_me():
     return jsonify({"authenticated":bool(current_user()),"user":current_user(),"csrfToken":session.get("csrf_token","")})
 
 
+def _handle_password_reset_otp_request():
+    body=_body()
+    try:
+        email=valid_email(body.get("email"))
+    except ValueError:
+        return _error("Email không hợp lệ.",400)
+
+    limiter=current_app.extensions.get("otp_rate_limiter")
+    if limiter is not None:
+        allowed=limiter.check_and_record(
+            email,
+            request.remote_addr or "unknown",
+            secret_key=str(current_app.config["SECRET_KEY"]),
+            cooldown_seconds=int(current_app.config.get("OTP_RESEND_COOLDOWN_SECONDS",60)),
+            max_requests=int(current_app.config.get("OTP_RATE_LIMIT_MAX_REQUESTS",5)),
+            window_seconds=int(current_app.config.get("OTP_RATE_LIMIT_WINDOW_SECONDS",900)),
+            ip_max_requests=int(current_app.config.get("OTP_IP_RATE_LIMIT_MAX",30)),
+            ip_window_seconds=int(current_app.config.get("OTP_IP_RATE_LIMIT_WINDOW_SECONDS",300)),
+        )
+        if not allowed:
+            return _error("Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.",429)
+
+    issued=None
+    for attempt in range(5):
+        try:
+            issued=repo.create_password_reset_otp(
+                email,
+                secret_key=str(current_app.config["SECRET_KEY"]),
+                otp_length=int(current_app.config.get("OTP_LENGTH",6)),
+                expiry_minutes=int(current_app.config.get("OTP_EXPIRY_MINUTES",5)),
+            )
+            break
+        except Exception as exc:
+            if getattr(exc,"errno",None) not in (1213,1205) or attempt==4:
+                raise
+            time.sleep(0.005*(attempt+1)+secrets.randbelow(10)*0.001)
+
+    if issued is not None and bool(current_app.config.get("DEMO_MODE",False)):
+        banner=(
+            f"{'=' * 50}\n"
+            f"[COOKMATE DEMO MODE] Password Reset OTP\n"
+            f"Email: {issued['email']}\n"
+            f"OTP: {issued['otp']}\n"
+            f"Expires in: {issued['expiry_minutes']} minutes\n"
+            f"{'=' * 50}"
+        )
+        print(banner,flush=True)
+
+    return jsonify({
+        "success":True,
+        "message":"Nếu email tồn tại trong hệ thống, mã xác minh đã được cấp.",
+    })
+
+
+@api.post("/auth/forgot-password")
+def forgot_password():
+    return _handle_password_reset_otp_request()
+
+
+@api.post("/auth/resend-otp")
+def resend_otp():
+    return _handle_password_reset_otp_request()
+
+
+@api.post("/auth/verify-otp")
+def verify_otp():
+    if str(current_app.config.get("APP_ENV") or "development").strip().lower()=="production" and not request.is_secure:
+        return _error("Chỉ hỗ trợ khôi phục mật khẩu qua kết nối HTTPS trong môi trường production.",403)
+    body=_body()
+    try:
+        email=valid_email(body.get("email"))
+    except ValueError:
+        return _error("Email không hợp lệ.",400)
+
+    otp_len=max(6,int(current_app.config.get("OTP_LENGTH",6)))
+    raw_otp=body.get("otp")
+    if not isinstance(raw_otp,str) or any(ord(ch)<32 or ord(ch)==127 for ch in raw_otp):
+        return _error("Mã xác minh phải gồm đúng 6 chữ số.",400)
+    otp=raw_otp.strip(" ")
+    if not re.fullmatch(rf"[0-9]{{{otp_len}}}",otp):
+        return _error("Mã xác minh phải gồm đúng 6 chữ số.",400)
+
+    result=repo.verify_password_reset_otp(
+        email,
+        otp,
+        secret_key=str(current_app.config["SECRET_KEY"]),
+        max_attempts=int(current_app.config.get("OTP_MAX_ATTEMPTS",5)),
+        temp_password_length=int(current_app.config.get("TEMP_PASSWORD_LENGTH",16)),
+    )
+    if not result.get("ok"):
+        return _error(str(result.get("error") or "Mã xác minh không hợp lệ."),int(result.get("status") or 400))
+
+    return jsonify({
+        "success":True,
+        "message":"Khôi phục mật khẩu thành công",
+        "temporary_password":result["temporary_password"],
+    })
+
+
+@api.post("/auth/change-password")
+@login_required
+def change_password():
+    body=_body(); user=current_user()
+    raw_current=body.get("current_password")
+    raw_new=body.get("new_password")
+    raw_confirm=body.get("confirm_password")
+    current_password=raw_current if isinstance(raw_current,str) else ""
+    new_password=raw_new if isinstance(raw_new,str) else ""
+    confirm_password=raw_confirm if isinstance(raw_confirm,str) else ""
+    try:
+        repo.change_user_password(
+            user["id"],
+            current_password,
+            new_password,
+            confirm_password,
+        )
+    except PermissionError as exc:
+        session.clear()
+        return _error(str(exc),403)
+    except ValueError as exc:
+        return _error(str(exc),400)
+    return jsonify({"success":True,"message":"Đổi mật khẩu thành công."})
+
+
+@api.post("/auth/force-change-password")
+@login_required
+def force_change_password():
+    body=_body(); user=current_user()
+    raw_new=body.get("new_password")
+    raw_confirm=body.get("confirm_password")
+    new_password=raw_new if isinstance(raw_new,str) else ""
+    confirm_password=raw_confirm if isinstance(raw_confirm,str) else ""
+    try:
+        updated=repo.force_change_user_password(
+            user["id"],
+            new_password,
+            confirm_password,
+        )
+    except PermissionError as exc:
+        session.clear()
+        return _error(str(exc),403)
+    except ValueError as exc:
+        return _error(str(exc),400)
+    return jsonify({
+        "success":True,
+        "message":"Mật khẩu đã được cập nhật thành công",
+        "user":updated,
+    })
+
+
 @api.put("/users/profile")
 @login_required
 def update_profile():
@@ -167,15 +322,142 @@ def recipe_detail(recipe_id: int):
     return jsonify(recipe)
 
 
+_ALLOWED_UPLOAD_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+
+
+def _detect_image_magic(data: bytes, orig_ext: str) -> str:
+    if data.startswith(b"\xff\xd8\xff"):
+        if orig_ext and orig_ext not in (".jpg", ".jpeg"):
+            raise repo.RecipeValidationError(
+                "RECIPE_IMAGE_INVALID_FORMAT",
+                "Định dạng file không khớp với nội dung ảnh JPEG.",
+            )
+        return ".jpeg" if orig_ext == ".jpeg" else ".jpg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        if orig_ext and orig_ext != ".png":
+            raise repo.RecipeValidationError(
+                "RECIPE_IMAGE_INVALID_FORMAT",
+                "Định dạng file không khớp với nội dung ảnh PNG.",
+            )
+        return ".png"
+    if len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        if orig_ext and orig_ext != ".webp":
+            raise repo.RecipeValidationError(
+                "RECIPE_IMAGE_INVALID_FORMAT",
+                "Định dạng file không khớp với nội dung ảnh WebP.",
+            )
+        return ".webp"
+    raise repo.RecipeValidationError(
+        "RECIPE_IMAGE_INVALID_FORMAT",
+        "File tải lên không phải ảnh hợp lệ. Chỉ hỗ trợ JPG, JPEG, PNG và WebP.",
+    )
+
+
+def _save_uploaded_recipe_image(file_storage) -> str:
+    raw_name = str(getattr(file_storage, "filename", "") or "").strip()
+    orig_ext = Path(raw_name).suffix.lower() if raw_name else ""
+    if orig_ext and orig_ext not in _ALLOWED_UPLOAD_EXTENSIONS:
+        raise repo.RecipeValidationError(
+            "RECIPE_IMAGE_INVALID_FORMAT",
+            "Định dạng file không được phép. Chỉ chấp nhận JPG, JPEG, PNG và WebP.",
+        )
+    max_bytes = int(current_app.config.get("RECIPE_IMAGE_MAX_BYTES", 5 * 1024 * 1024))
+    stream = getattr(file_storage, "stream", file_storage)
+    try:
+        stream.seek(0)
+    except Exception:
+        pass
+    raw_bytes = stream.read(max_bytes + 1)
+    if not raw_bytes:
+        raise repo.RecipeValidationError(
+            "RECIPE_IMAGE_INVALID_FORMAT",
+            "File ảnh tải lên bị rỗng hoặc không hợp lệ.",
+        )
+    if len(raw_bytes) > max_bytes:
+        raise repo.RecipeValidationError(
+            "RECIPE_IMAGE_TOO_LARGE",
+            "Dung lượng ảnh vượt quá giới hạn tối đa 5 MB.",
+        )
+    detected_ext = _detect_image_magic(raw_bytes, orig_ext)
+    new_filename = f"{uuid.uuid4()}{detected_ext}"
+    upload_dir = Path(
+        str(current_app.config.get("RECIPE_UPLOAD_DIR") or (Path(current_app.root_path) / "static" / "uploads" / "recipes"))
+    )
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    target_path = upload_dir / new_filename
+    target_path.write_bytes(raw_bytes)
+    return f"static/uploads/recipes/{new_filename}"
+
+
+def _parse_recipe_request() -> dict[str, Any]:
+    content_type = str(request.content_type or "").lower()
+    if content_type.startswith("multipart/form-data"):
+        payload: dict[str, Any] = {}
+        raw_payload = request.form.get("payload")
+        if raw_payload:
+            try:
+                loaded = json.loads(raw_payload)
+                if isinstance(loaded, dict):
+                    payload.update(loaded)
+            except (TypeError, ValueError):
+                raise repo.RecipeValidationError("INVALID_PAYLOAD", "Dữ liệu biểu mẫu công thức không hợp lệ.")
+        for key in (
+            "title", "name", "slug", "description", "cuisine", "difficulty",
+            "occasion", "image", "image_url", "imageUrl",
+            "categoryId", "category_id", "servings", "prepTime", "prep_time",
+            "cookTime", "cook_time", "calories", "protein", "carbs", "fat", "fiber",
+        ):
+            if key in request.form:
+                val = request.form.get(key)
+                if val is not None and (key not in payload or val != ""):
+                    payload[key] = val
+        for json_key in ("ingredients", "steps", "nutrition", "tags"):
+            if json_key in request.form and request.form.get(json_key):
+                try:
+                    payload[json_key] = json.loads(request.form[json_key])
+                except (TypeError, ValueError):
+                    raise repo.RecipeValidationError("INVALID_PAYLOAD", f"Trường {json_key} không đúng định dạng JSON.")
+        if not payload.get("title") and payload.get("name"):
+            payload["title"] = payload["name"]
+
+        upload = (
+            request.files.get("image_file")
+            or request.files.get("imageFile")
+            or request.files.get("image")
+            or request.files.get("file")
+        )
+        has_file = bool(upload and str(getattr(upload, "filename", "") or "").strip())
+        raw_url = str(payload.get("image") or payload.get("image_url") or payload.get("imageUrl") or "").strip()
+        if has_file and raw_url:
+            raise repo.RecipeValidationError(
+                "RECIPE_IMAGE_CONFLICT",
+                "Không được gửi đồng thời cả file ảnh tải lên và URL hình ảnh.",
+            )
+        if has_file:
+            saved_path = _save_uploaded_recipe_image(upload)
+            payload["image"] = saved_path
+            payload["image_url"] = saved_path
+            payload["imageUrl"] = saved_path
+        return payload
+
+    payload = dict(_body())
+    if not payload.get("title") and payload.get("name"):
+        payload["title"] = payload["name"]
+    return payload
+
+
 @api.post("/recipes")
 @login_required
 def create_recipe():
     user=current_user()
     try:
-        recipe=repo.create_recipe(_body(),user["id"],admin=user["role"]=="admin")
+        payload=_parse_recipe_request()
+        recipe=repo.create_recipe(payload,user["id"],admin=user["role"]=="admin")
         return jsonify({"success":True,"recipe":recipe}),201
+    except repo.RecipeValidationError as exc:
+        return jsonify({"success":False,"error":exc.code,"message":exc.message}),400
     except ValueError as exc:
-        return _error(str(exc))
+        return jsonify({"success":False,"error":str(exc),"message":str(exc)}),400
 
 
 @api.put("/recipes/<int:recipe_id>")
@@ -183,10 +465,13 @@ def create_recipe():
 def update_recipe(recipe_id: int):
     user=current_user()
     try:
-        recipe=repo.update_recipe(recipe_id,user["id"],_body(),admin=user["role"]=="admin")
+        payload=_parse_recipe_request()
+        recipe=repo.update_recipe(recipe_id,user["id"],payload,admin=user["role"]=="admin")
         return jsonify({"success":True,"recipe":recipe}) if recipe else _error("Không tìm thấy công thức của bạn.",404)
+    except repo.RecipeValidationError as exc:
+        return jsonify({"success":False,"error":exc.code,"message":exc.message}),400
     except ValueError as exc:
-        return _error(str(exc))
+        return jsonify({"success":False,"error":str(exc),"message":str(exc)}),400
 
 
 @api.delete("/recipes/<int:recipe_id>")
@@ -316,11 +601,35 @@ def admin_pending_recipes():
     return jsonify({"recipes":rows,"total":len(rows)})
 
 
+@api.get("/admin/recipes")
+@admin_required
+def admin_all_recipes():
+    status_param = request.args.get("status")
+    rows=repo.list_all_recipes_admin(status_param)
+    return jsonify({"recipes":rows,"total":len(rows)})
+
+
 @api.get("/admin/recipes/<int:recipe_id>")
 @admin_required
 def admin_recipe_detail(recipe_id: int):
-    row=repo.get_recipe(recipe_id,include_private=True)
+    row=repo.get_admin_recipe_review(recipe_id)
     return jsonify(row) if row else _error("Không tìm thấy công thức.",404)
+
+
+@api.get("/admin/recipes/<int:recipe_id>/review")
+@admin_required
+def admin_recipe_review(recipe_id: int):
+    row=repo.get_admin_recipe_review(recipe_id)
+    return jsonify(row) if row else _error("Không tìm thấy công thức.",404)
+
+
+@api.delete("/admin/recipes/<int:recipe_id>")
+@admin_required
+def admin_delete_recipe(recipe_id: int):
+    deleted=repo.delete_recipe(recipe_id,current_user()["id"],admin=True)
+    if not deleted:
+        return _error("Không tìm thấy công thức.",404)
+    return jsonify({"success":True,"deletedId":recipe_id,"message":"Đã xóa công thức thành công"})
 
 
 @api.post("/admin/recipes/<int:recipe_id>/approve")

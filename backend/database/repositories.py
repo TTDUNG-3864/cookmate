@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import re
 import hashlib
+import secrets
+import string
 import time
 import unicodedata
 from datetime import datetime, timezone
@@ -29,20 +32,104 @@ def _json_value(value: Any, fallback: Any) -> Any:
         return fallback
 
 
+def _format_utc_iso(value: Any) -> str:
+    if not value:
+        return ""
+    if isinstance(value, datetime):
+        dt = value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    raw = str(value).strip()
+    if not raw:
+        return ""
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?", raw):
+        return raw.replace(" ", "T", 1) + "Z"
+    return raw
+
+
+class RecipeValidationError(ValueError):
+    """Structured recipe validation error with machine-readable code and Vietnamese message."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+_FORBIDDEN_DEFAULT_IMAGE_PATTERNS = (
+    "assets/images/categories/",
+    "assets/images/placeholders/",
+    "recipe-placeholder.svg",
+    "mon-chinh.svg",
+    "canh-sup.svg",
+    "mon-xao.svg",
+    "mon-nuong-chien.svg",
+    "mon-chay.svg",
+    "trang-mieng-banh.svg",
+    "do-uong-sinh-to.svg",
+    "khai-vi-goi-cuon.svg",
+)
+
+_UPLOADED_RECIPE_IMAGE_RE = re.compile(
+    r"^/?static/uploads/recipes/[0-9a-fA-F-]{8,64}\.(?:jpg|jpeg|png|webp)$"
+)
+
+_HTTP_IMAGE_URL_RE = re.compile(
+    r"^https?://(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+)(?::\d{1,5})?(?:/[^\s]*)?$"
+)
+
+
+def validate_recipe_image_url(raw_url: Any) -> str:
+    text = str(raw_url or "").strip()
+    if not text:
+        raise RecipeValidationError(
+            "RECIPE_IMAGE_REQUIRED",
+            "Vui lòng cung cấp URL ảnh hoặc tải ảnh từ thiết bị.",
+        )
+    if len(text) > 500 or any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in text):
+        raise RecipeValidationError(
+            "RECIPE_IMAGE_INVALID_URL",
+            "URL hình ảnh không đúng định dạng hợp lệ.",
+        )
+    lowered = text.lower()
+    if any(pat in lowered for pat in _FORBIDDEN_DEFAULT_IMAGE_PATTERNS):
+        raise RecipeValidationError(
+            "RECIPE_IMAGE_REQUIRED",
+            "Vui lòng cung cấp URL ảnh hoặc tải ảnh từ thiết bị.",
+        )
+    if _UPLOADED_RECIPE_IMAGE_RE.fullmatch(text):
+        return text.lstrip("/")
+    if not _HTTP_IMAGE_URL_RE.fullmatch(text):
+        raise RecipeValidationError(
+            "RECIPE_IMAGE_INVALID_URL",
+            "URL hình ảnh không đúng định dạng hợp lệ (cần bắt đầu bằng http:// hoặc https://).",
+        )
+    return text
+
+
 def _user(row: dict[str, Any] | None) -> dict[str, Any] | None:
     if not row:
         return None
+    must_change = bool(int(row.get("must_change_password") or 0))
     return {
-        "id": int(row["user_id"]), "name": row["full_name"], "email": row["email"],
-        "role": row["role"], "status": row.get("status", "active"), "avatar": row.get("avatar_url") or "",
-        "bio": row.get("bio") or "", "joinDate": str(row.get("created_at") or "")[:10],
+        "id": int(row["user_id"]),
+        "user_id": int(row["user_id"]),
+        "name": row["full_name"],
+        "full_name": row["full_name"],
+        "email": row["email"],
+        "role": row["role"],
+        "status": row.get("status", "active"),
+        "avatar": row.get("avatar_url") or "",
+        "bio": row.get("bio") or "",
+        "joinDate": str(row.get("created_at") or "")[:10],
         "recipeCount": int(row.get("recipe_count") or 0),
+        "must_change_password": must_change,
+        "mustChangePassword": must_change,
     }
 
 
 def get_user_by_id(user_id: int) -> dict[str, Any] | None:
     row = fetch_one(
-        "SELECT u.user_id,u.full_name,u.email,u.role,u.status,u.avatar_url,u.bio,u.created_at, "
+        "SELECT u.user_id,u.full_name,u.email,u.role,u.status,u.must_change_password,u.avatar_url,u.bio,u.created_at, "
         "(SELECT COUNT(*) FROM recipes r WHERE r.created_by=u.user_id) AS recipe_count "
         "FROM users u WHERE u.user_id=%s",
         (user_id,),
@@ -52,7 +139,7 @@ def get_user_by_id(user_id: int) -> dict[str, Any] | None:
 
 def get_user_by_email(email: str) -> dict[str, Any] | None:
     row = fetch_one(
-        "SELECT user_id,full_name,email,password_hash,role,status,avatar_url,bio,created_at "
+        "SELECT user_id,full_name,email,password_hash,role,status,must_change_password,avatar_url,bio,created_at "
         "FROM users WHERE email=%s", (email.lower(),),
     )
     if not row:
@@ -66,23 +153,70 @@ def register_user(name: str, email: str, password: str) -> dict[str, Any]:
         raise ValueError("Mật khẩu cần có ít nhất 8 ký tự.")
     with transaction() as (_, cur):
         cur.execute(
-            "INSERT INTO users(full_name,email,password_hash,role,status,created_at) "
-            "VALUES(%s,%s,%s,'member','active',UTC_TIMESTAMP())",
+            "INSERT INTO users(full_name,email,password_hash,role,status,must_change_password,created_at) "
+            "VALUES(%s,%s,%s,'member','active',0,UTC_TIMESTAMP())",
             (name, email.lower(), generate_password_hash(password)),
         )
         user_id = cur.lastrowid
     return get_user_by_id(int(user_id))
 
 
+MAX_LOGIN_ATTEMPTS = 5
+LOGIN_LOCK_MINUTES = 15
+
+
 def authenticate_user(email: str, password: str) -> dict[str, Any] | None:
     row = fetch_one(
-        "SELECT user_id,full_name,email,password_hash,role,status,avatar_url,bio,created_at "
-        "FROM users WHERE email=%s", (email.lower(),),
+        "SELECT user_id,full_name,email,password_hash,role,status,lock_reason,locked_at,"
+        "must_change_password,avatar_url,bio,created_at,failed_login_attempts,"
+        "(login_locked_until IS NOT NULL AND login_locked_until > UTC_TIMESTAMP()) AS is_temp_locked "
+        "FROM users WHERE email=%s",
+        (email.lower(),),
     )
-    if not row or not check_password_hash(row["password_hash"], password):
+    if not row:
         return None
+
+    if row.get("is_temp_locked"):
+        raise ValueError(
+            f"Tài khoản tạm thời bị khóa do đăng nhập sai quá {MAX_LOGIN_ATTEMPTS} lần. "
+            f"Vui lòng thử lại sau {LOGIN_LOCK_MINUTES} phút."
+        )
+
+    if not check_password_hash(row["password_hash"], password):
+        attempts = int(row.get("failed_login_attempts") or 0) + 1
+        with transaction() as (_, cur):
+            if attempts >= MAX_LOGIN_ATTEMPTS:
+                cur.execute(
+                    "UPDATE users SET failed_login_attempts=%s, "
+                    "login_locked_until=DATE_ADD(UTC_TIMESTAMP(), INTERVAL %s MINUTE) "
+                    "WHERE user_id=%s",
+                    (attempts, LOGIN_LOCK_MINUTES, int(row["user_id"])),
+                )
+            else:
+                cur.execute(
+                    "UPDATE users SET failed_login_attempts=%s WHERE user_id=%s",
+                    (attempts, int(row["user_id"])),
+                )
+        if attempts >= MAX_LOGIN_ATTEMPTS:
+            raise ValueError(
+                f"Bạn đã nhập sai quá {MAX_LOGIN_ATTEMPTS} lần. "
+                f"Tài khoản bị tạm khóa {LOGIN_LOCK_MINUTES} phút."
+            )
+        return None
+
     if row["status"] != "active":
-        raise PermissionError("Tài khoản đã bị vô hiệu hóa.")
+        raise AccountLockedError(
+            reason=str(row.get("lock_reason") or "").strip(),
+            locked_at=_format_utc_iso(row.get("locked_at")),
+        )
+
+    if int(row.get("failed_login_attempts") or 0) > 0:
+        with transaction() as (_, cur):
+            cur.execute(
+                "UPDATE users SET failed_login_attempts=0, login_locked_until=NULL WHERE user_id=%s",
+                (int(row["user_id"]),),
+            )
+
     return get_user_by_id(int(row["user_id"]))
 
 
@@ -97,7 +231,7 @@ def update_user_profile(user_id: int, payload: dict[str, Any]) -> dict[str, Any]
 
 def list_users() -> list[dict[str, Any]]:
     rows = fetch_all(
-        "SELECT u.user_id,u.full_name,u.email,u.role,u.status,u.avatar_url,u.bio,u.created_at, "
+        "SELECT u.user_id,u.full_name,u.email,u.role,u.status,u.must_change_password,u.avatar_url,u.bio,u.created_at, "
         "(SELECT COUNT(*) FROM recipes r WHERE r.created_by=u.user_id) AS recipe_count "
         "FROM users u ORDER BY u.created_at DESC"
     )
@@ -220,17 +354,36 @@ def sync_ingredients(values: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list_ingredients()
 
 
-def _recipe_query(where: str, params: tuple[Any, ...], limit: int = 500, *, include_details: bool = True) -> list[dict[str, Any]]:
+def _recipe_query(
+    where: str,
+    params: tuple[Any, ...],
+    limit: int = 500,
+    *,
+    include_details: bool = True,
+    include_private: bool = False,
+) -> list[dict[str, Any]]:
     rows = fetch_all(
-        "SELECT r.*,c.name AS category_name,u.full_name AS author_name,u.avatar_url AS author_avatar "
-        "FROM recipes r LEFT JOIN categories c ON c.category_id=r.category_id "
-        "LEFT JOIN users u ON u.user_id=r.created_by " + where + " ORDER BY r.created_at DESC, r.recipe_id DESC LIMIT %s",
+        "SELECT r.*,c.name AS category_name,"
+        "u.full_name AS author_name,u.avatar_url AS author_avatar,u.email AS author_email,u.role AS author_role,"
+        "d.dish_name,d.slug AS dish_slug,d.thumbnail_url AS dish_thumbnail,"
+        "d.cook_time_mins AS dish_cook_time,d.difficulty AS dish_difficulty "
+        "FROM recipes r "
+        "LEFT JOIN categories c ON c.category_id=r.category_id "
+        "LEFT JOIN users u ON u.user_id=r.created_by "
+        "LEFT JOIN dishes d ON d.dish_id=r.dish_id "
+        + (where + " " if where else "")
+        + "ORDER BY r.created_at DESC, r.recipe_id DESC LIMIT %s",
         (*params, limit),
     )
-    return _hydrate_recipes_batch(rows, include_details=include_details)
+    return _hydrate_recipes_batch(rows, include_details=include_details, include_private=include_private)
 
 
-def _hydrate_recipes_batch(rows: list[dict[str, Any]], *, include_details: bool = True) -> list[dict[str, Any]]:
+def _hydrate_recipes_batch(
+    rows: list[dict[str, Any]],
+    *,
+    include_details: bool = True,
+    include_private: bool = False,
+) -> list[dict[str, Any]]:
     if not rows:
         return []
     recipe_ids = [int(row["recipe_id"]) for row in rows]
@@ -240,18 +393,24 @@ def _hydrate_recipes_batch(rows: list[dict[str, Any]], *, include_details: bool 
     ing_map: dict[int, list[dict[str, Any]]] = {rid: [] for rid in recipe_ids}
     seen_ing_keys: dict[int, set[Any]] = {rid: set() for rid in recipe_ids}
     for item in fetch_all(
-        "SELECT ri.recipe_id,ri.ingredient_id AS ingredientId,ri.ingredient_name AS name,ri.amount,ri.unit,ri.note "
-        f"FROM recipe_ingredients ri WHERE ri.recipe_id IN ({placeholders}) ORDER BY ri.sort_order,ri.id",
+        "SELECT ri.recipe_id,ri.ingredient_id AS ingredientId,ri.ingredient_name AS name,"
+        "ri.amount,ri.unit,ri.note,ri.sort_order AS sortOrder,di.is_required AS isRequired "
+        "FROM recipe_ingredients ri "
+        "JOIN recipes r ON r.recipe_id=ri.recipe_id "
+        "LEFT JOIN dish_ingredients di ON di.dish_id=r.dish_id AND di.ingredient_id=ri.ingredient_id "
+        f"WHERE ri.recipe_id IN ({placeholders}) ORDER BY ri.sort_order,ri.id",
         id_tuple,
     ):
         rid = int(item.pop("recipe_id"))
+        if item.get("isRequired") is not None:
+            item["isRequired"] = bool(item["isRequired"])
         ing_map.setdefault(rid, []).append(item)
         if item.get("ingredientId"):
             seen_ing_keys.setdefault(rid, set()).add(int(item["ingredientId"]))
         seen_ing_keys.setdefault(rid, set()).add(str(item.get("name") or "").strip().lower())
 
     for ditem in fetch_all(
-        "SELECT r.recipe_id,di.ingredient_id AS ingredientId,i.ingredient_name AS name,i.unit "
+        "SELECT r.recipe_id,di.ingredient_id AS ingredientId,i.ingredient_name AS name,i.unit,di.is_required AS isRequired "
         "FROM recipes r JOIN dish_ingredients di ON di.dish_id=r.dish_id "
         "JOIN ingredients i ON i.ingredient_id=di.ingredient_id "
         f"WHERE r.recipe_id IN ({placeholders})",
@@ -262,6 +421,13 @@ def _hydrate_recipes_batch(rows: list[dict[str, Any]], *, include_details: bool 
         dname = str(ditem.get("name") or "").strip()
         keys = seen_ing_keys.setdefault(rid, set())
         if (iid and int(iid) in keys) or dname.lower() in keys:
+            if ditem.get("isRequired") is not None:
+                for existing_ing in ing_map.get(rid, []):
+                    if existing_ing.get("isRequired") is None and (
+                        (iid and existing_ing.get("ingredientId") == iid)
+                        or str(existing_ing.get("name") or "").strip().lower() == dname.lower()
+                    ):
+                        existing_ing["isRequired"] = bool(ditem["isRequired"])
             continue
         ing_map.setdefault(rid, []).append({
             "ingredientId": iid,
@@ -269,6 +435,7 @@ def _hydrate_recipes_batch(rows: list[dict[str, Any]], *, include_details: bool 
             "amount": "",
             "unit": ditem.get("unit") or "g",
             "note": "",
+            "isRequired": bool(ditem["isRequired"]) if ditem.get("isRequired") is not None else None,
         })
         if iid:
             keys.add(int(iid))
@@ -293,6 +460,7 @@ def _hydrate_recipes_batch(rows: list[dict[str, Any]], *, include_details: bool 
             id_tuple,
         ):
             rid = int(item.pop("recipe_id"))
+            item["createdAt"] = _format_utc_iso(item.get("createdAt"))
             if len(comment_map.setdefault(rid, [])) < 30:
                 comment_map[rid].append(item)
         for item in fetch_all(
@@ -301,6 +469,7 @@ def _hydrate_recipes_batch(rows: list[dict[str, Any]], *, include_details: bool 
             id_tuple,
         ):
             rid = int(item.pop("recipe_id"))
+            item["fetchedAt"] = _format_utc_iso(item.get("fetchedAt"))
             source_map.setdefault(rid, []).append(item)
 
     hydrated: list[dict[str, Any]] = []
@@ -314,8 +483,36 @@ def _hydrate_recipes_batch(rows: list[dict[str, Any]], *, include_details: bool 
             "fat": float(row.get("fat") or 0),
             "fiber": float(row.get("fiber") or 0),
         }
-        hydrated.append({
+        dish_obj = (
+            {
+                "id": int(row["dish_id"]),
+                "name": row.get("dish_name") or row["title"],
+                "slug": row.get("dish_slug") or "",
+                "thumbnail": row.get("dish_thumbnail") or "",
+                "cookTimeMins": int(row.get("dish_cook_time") or 0),
+                "difficulty": row.get("dish_difficulty") or row.get("difficulty") or "Dễ",
+            }
+            if row.get("dish_id")
+            else None
+        )
+        author_obj: dict[str, Any] = {
+            "id": row.get("created_by"),
+            "name": row.get("author_name") or "CookMate",
+            "avatar": row.get("author_avatar") or "",
+        }
+        if include_private:
+            author_obj["email"] = row.get("author_email") or ""
+            author_obj["role"] = row.get("author_role") or "member"
+
+        src_type = row.get("source_type") or "USER"
+        sources_list = [
+            {**src, "type": src.get("type") or src_type}
+            for src in source_map.get(recipe_id, [])
+        ]
+        item_dict: dict[str, Any] = {
             "id": recipe_id,
+            "dishId": row.get("dish_id"),
+            "dish": dish_obj,
             "title": row["title"],
             "slug": row.get("slug") or "",
             "description": row.get("description") or "",
@@ -341,15 +538,22 @@ def _hydrate_recipes_batch(rows: list[dict[str, Any]], *, include_details: bool 
             "authorId": row.get("created_by"),
             "authorName": row.get("author_name") or "CookMate",
             "authorAvatar": row.get("author_avatar") or "",
-            "createdAt": str(row.get("created_at") or ""),
+            "author": author_obj,
+            "createdAt": _format_utc_iso(row.get("created_at")),
+            "created_at": _format_utc_iso(row.get("created_at")),
+            "updatedAt": _format_utc_iso(row.get("updated_at")),
+            "updated_at": _format_utc_iso(row.get("updated_at")),
             "status": status,
             "rejectionReason": row.get("rejection_reason") or "",
-            "sourceType": row.get("source_type"),
+            "sourceType": src_type,
             "ingredients": ing_map.get(recipe_id, []),
             "steps": step_map.get(recipe_id, []),
             "comments": comment_map.get(recipe_id, []),
-            "sources": source_map.get(recipe_id, []),
-        })
+            "sources": sources_list,
+        }
+        if include_private:
+            item_dict["authorEmail"] = row.get("author_email") or ""
+        hydrated.append(item_dict)
     return hydrated
 
 
@@ -738,7 +942,7 @@ def list_recipes(filters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
 
 def get_recipe(recipe_id: int, *, include_private: bool = False) -> dict[str, Any] | None:
     where = "WHERE r.recipe_id=%s" if include_private else "WHERE r.recipe_id=%s AND r.status='APPROVED'"
-    rows = _recipe_query(where, (recipe_id,), 1)
+    rows = _recipe_query(where, (recipe_id,), 1, include_details=True, include_private=include_private)
     return rows[0] if rows else None
 
 
@@ -1117,12 +1321,36 @@ def list_my_recipes(user_id: int) -> list[dict[str, Any]]:
 
 
 def list_pending_recipes() -> list[dict[str, Any]]:
-    return _recipe_query("WHERE r.status='PENDING'", (), 500, include_details=False)
+    return _recipe_query("WHERE r.status='PENDING'", (), 500, include_details=True, include_private=True)
+
+
+def list_all_recipes_admin(status_filter: str | None = None) -> list[dict[str, Any]]:
+    if status_filter:
+        norm = status_filter.strip().upper()
+        if norm == "PENDING":
+            return []
+        if norm in ("APPROVED", "REJECTED"):
+            return _recipe_query("WHERE r.status=%s", (norm,), 1000, include_details=False, include_private=True)
+    return _recipe_query("WHERE r.status IN ('APPROVED','REJECTED')", (), 1000, include_details=False, include_private=True)
+
+
+def get_admin_recipe_review(recipe_id: int) -> dict[str, Any] | None:
+    row = get_recipe(recipe_id, include_private=True)
+    if not row:
+        return None
+    return {
+        **row,
+        "recipe": row,
+        "recipe_steps": row.get("steps") or [],
+    }
 
 
 def create_recipe(payload: dict[str, Any], user_id: int, *, admin: bool = False) -> dict[str, Any]:
     title = clean_text(payload.get("title"), maximum=255, required=True)
     description = clean_text(payload.get("description"), maximum=5000)
+    image_url = validate_recipe_image_url(
+        payload.get("image") or payload.get("image_url") or payload.get("imageUrl")
+    )
     servings = _bounded_int(payload.get("servings", 4), 1, 50, "servings")
     prep = _bounded_int(payload.get("prepTime", payload.get("prep_time", 0)), 0, 1440, "prepTime")
     cook = _bounded_int(payload.get("cookTime", payload.get("cook_time", 0)), 0, 1440, "cookTime")
@@ -1145,7 +1373,7 @@ def create_recipe(payload: dict[str, Any], user_id: int, *, admin: bool = False)
             "difficulty,occasion,calories,protein,carbs,fat,fiber,is_featured,is_new,source_type,created_by,status,reviewed_by,"
             "rejection_reason,tags_json,created_at,updated_at) "
             "VALUES(NULL,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,%s,UTC_TIMESTAMP(),UTC_TIMESTAMP())",
-            (category_id, title, slug, description, clean_text(payload.get("image") or payload.get("image_url"), maximum=500),
+            (category_id, title, slug, description, image_url,
              servings, prep, cook, clean_text(payload.get("difficulty") or "Dễ", maximum=50),
              clean_text(payload.get("occasion") or "", maximum=100) or None,
              round(_number(nutrition.get("calories", payload.get("calories", 0)))),
@@ -1191,6 +1419,9 @@ def create_recipe(payload: dict[str, Any], user_id: int, *, admin: bool = False)
 def update_recipe(recipe_id: int, user_id: int, payload: dict[str, Any], *, admin: bool = False) -> dict[str, Any] | None:
     title = clean_text(payload.get("title"), maximum=255, required=True)
     description = clean_text(payload.get("description"), maximum=5000)
+    image_url = validate_recipe_image_url(
+        payload.get("image") or payload.get("image_url") or payload.get("imageUrl")
+    )
     servings = _bounded_int(payload.get("servings", 4), 1, 50, "servings")
     prep = _bounded_int(payload.get("prepTime", payload.get("prep_time", 0)), 0, 1440, "prepTime")
     cook = _bounded_int(payload.get("cookTime", payload.get("cook_time", 0)), 0, 1440, "cookTime")
@@ -1208,7 +1439,7 @@ def update_recipe(recipe_id: int, user_id: int, payload: dict[str, Any], *, admi
         slug = _unique_recipe_slug(cur, base_slug, exclude_recipe_id=recipe_id)
         owner_clause = "" if admin else " AND created_by=%s"
         params: tuple[Any, ...] = (
-            category_id, title, slug, description, clean_text(payload.get("image") or payload.get("image_url"), maximum=500),
+            category_id, title, slug, description, image_url,
             servings, prep, cook, clean_text(payload.get("difficulty") or "Dễ", maximum=50),
             clean_text(payload.get("occasion") or "", maximum=100) or None,
             round(_number(nutrition.get("calories", payload.get("calories", 0)))),
@@ -1261,12 +1492,36 @@ def update_recipe(recipe_id: int, user_id: int, payload: dict[str, Any], *, admi
 
 def delete_recipe(recipe_id: int, user_id: int, *, admin: bool = False) -> bool:
     with transaction() as (_, cur):
-        cur.execute("DELETE FROM recipes WHERE recipe_id=%s" + ("" if admin else " AND created_by=%s"),
-                    (recipe_id,) if admin else (recipe_id, user_id))
-        deleted = cur.rowcount > 0
-        if deleted:
-            _recount_categories(cur)
-        return deleted
+        cur.execute(
+            "SELECT recipe_id, dish_id FROM recipes WHERE recipe_id=%s"
+            + ("" if admin else " AND created_by=%s")
+            + " FOR UPDATE",
+            (recipe_id,) if admin else (recipe_id, user_id),
+        )
+        row = cur.fetchone()
+        if not row:
+            return False
+        dish_id = row.get("dish_id")
+
+        # Explicitly delete recipe-owned relations inside the transaction; never delete shared ingredients or users
+        cur.execute("DELETE FROM recipe_ingredients WHERE recipe_id=%s", (recipe_id,))
+        cur.execute("DELETE FROM recipe_steps WHERE recipe_id=%s", (recipe_id,))
+        cur.execute("DELETE FROM recipe_sources WHERE recipe_id=%s", (recipe_id,))
+        cur.execute("DELETE FROM favorites WHERE recipe_id=%s", (recipe_id,))
+        cur.execute("DELETE FROM comments WHERE recipe_id=%s", (recipe_id,))
+        cur.execute("UPDATE chat_sessions SET context_recipe_id=NULL WHERE context_recipe_id=%s", (recipe_id,))
+        cur.execute("DELETE FROM recipes WHERE recipe_id=%s", (recipe_id,))
+
+        # Clean up dish_ingredients and dishes ONLY if no other recipe shares this dish_id
+        if dish_id is not None:
+            cur.execute("SELECT COUNT(*) AS cnt FROM recipes WHERE dish_id=%s", (int(dish_id),))
+            remaining = int((cur.fetchone() or {}).get("cnt") or 0)
+            if remaining == 0:
+                cur.execute("DELETE FROM dish_ingredients WHERE dish_id=%s", (int(dish_id),))
+                cur.execute("DELETE FROM dishes WHERE dish_id=%s", (int(dish_id),))
+
+        _recount_categories(cur)
+        return True
 
 
 def moderate_recipe(recipe_id: int, admin_id: int, status: str, reason: str = "") -> dict[str, Any] | None:
@@ -1599,11 +1854,15 @@ def list_favorite_recipes(user_id: int) -> list[dict[str, Any]]:
 
 def list_comments(recipe_id: int | None = None) -> list[dict[str, Any]]:
     if recipe_id:
-        return fetch_all("SELECT comment_id AS id,recipe_id AS recipeId,user_id AS userId,user_name AS userName,"
+        rows = fetch_all("SELECT comment_id AS id,recipe_id AS recipeId,user_id AS userId,user_name AS userName,"
                          "user_avatar AS userAvatar,rating,comment AS content,created_at AS createdAt FROM comments "
                          "WHERE recipe_id=%s ORDER BY created_at DESC",(recipe_id,))
-    return fetch_all("SELECT comment_id AS id,recipe_id AS recipeId,user_id AS userId,user_name AS userName,"
-                     "user_avatar AS userAvatar,rating,comment AS content,created_at AS createdAt FROM comments ORDER BY created_at DESC")
+    else:
+        rows = fetch_all("SELECT comment_id AS id,recipe_id AS recipeId,user_id AS userId,user_name AS userName,"
+                         "user_avatar AS userAvatar,rating,comment AS content,created_at AS createdAt FROM comments ORDER BY created_at DESC")
+    for item in rows:
+        item["createdAt"] = _format_utc_iso(item.get("createdAt"))
+    return rows
 
 
 def add_comment(recipe_id: int, user: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
@@ -2006,4 +2265,238 @@ def record_chatbot_feedback(qa_id: int, rating: int) -> dict[str, Any] | None:
         raise
     except Exception:
         return None
+
+
+def _hash_otp(user_id: int, otp: str, secret_key: str) -> str:
+    salt = secrets.token_hex(16)
+    digest = hmac.new(
+        secret_key.encode("utf-8"),
+        f"otp:{int(user_id)}:{salt}:{otp}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"hmac-sha256${salt}${digest}"
+
+
+def _verify_otp_hash(user_id: int, otp: str, stored_hash: str, secret_key: str) -> bool:
+    parts = str(stored_hash or "").split("$")
+    if len(parts) != 3 or parts[0] != "hmac-sha256":
+        return False
+    _, salt, expected_digest = parts
+    if not salt or not expected_digest:
+        return False
+    candidate = hmac.new(
+        secret_key.encode("utf-8"),
+        f"otp:{int(user_id)}:{salt}:{otp}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(candidate, expected_digest)
+
+
+def _generate_temporary_password(length: int = 16) -> str:
+    target_len = max(16, int(length))
+    upper = string.ascii_uppercase
+    lower = string.ascii_lowercase
+    digits = string.digits
+    symbols = "!@#$%^&*-_=+"
+    alphabet = upper + lower + digits + symbols
+    chars = [
+        secrets.choice(upper),
+        secrets.choice(lower),
+        secrets.choice(digits),
+        secrets.choice(symbols),
+    ]
+    chars.extend(secrets.choice(alphabet) for _ in range(target_len - len(chars)))
+    for idx in range(len(chars) - 1, 0, -1):
+        swap_idx = secrets.randbelow(idx + 1)
+        chars[idx], chars[swap_idx] = chars[swap_idx], chars[idx]
+    return "".join(chars)
+
+
+def create_password_reset_otp(
+    email: str,
+    *,
+    secret_key: str,
+    otp_length: int = 6,
+    expiry_minutes: int = 5,
+) -> dict[str, Any] | None:
+    normalized_email = str(email or "").strip().lower()
+    with transaction() as (_, cur):
+        cur.execute(
+            "SELECT user_id, email, status FROM users WHERE email=%s FOR UPDATE",
+            (normalized_email,),
+        )
+        user_row = cur.fetchone()
+        if not user_row or user_row.get("status") != "active":
+            return None
+        user_id = int(user_row["user_id"])
+
+        cur.execute(
+            "UPDATE password_reset_otps SET used_at=UTC_TIMESTAMP() "
+            "WHERE user_id=%s AND used_at IS NULL",
+            (user_id,),
+        )
+
+        digits = max(6, int(otp_length))
+        otp = f"{secrets.randbelow(10 ** digits):0{digits}d}"
+        otp_hash = _hash_otp(user_id, otp, secret_key)
+        cur.execute(
+            "INSERT INTO password_reset_otps (user_id, otp_hash, expires_at, attempts, created_at, used_at) "
+            "VALUES (%s, %s, DATE_ADD(UTC_TIMESTAMP(), INTERVAL %s MINUTE), 0, UTC_TIMESTAMP(), NULL)",
+            (user_id, otp_hash, max(1, int(expiry_minutes))),
+        )
+        return {
+            "user_id": user_id,
+            "email": user_row["email"],
+            "otp": otp,
+            "expiry_minutes": max(1, int(expiry_minutes)),
+        }
+
+
+def verify_password_reset_otp(
+    email: str,
+    otp: str,
+    *,
+    secret_key: str,
+    max_attempts: int = 5,
+    temp_password_length: int = 16,
+) -> dict[str, Any]:
+    normalized_email = str(email or "").strip().lower()
+    max_tries = max(1, int(max_attempts))
+
+    with transaction() as (_, cur):
+        cur.execute(
+            "SELECT user_id, status FROM users WHERE email=%s FOR UPDATE",
+            (normalized_email,),
+        )
+        user_row = cur.fetchone()
+        if not user_row or user_row.get("status") != "active":
+            return {"ok": False, "status": 400, "error": "Mã xác minh không hợp lệ hoặc đã được sử dụng."}
+        user_id = int(user_row["user_id"])
+
+        cur.execute(
+            "SELECT id, otp_hash, attempts, used_at, (expires_at <= UTC_TIMESTAMP()) AS is_expired "
+            "FROM password_reset_otps "
+            "WHERE user_id=%s "
+            "ORDER BY id DESC LIMIT 1 FOR UPDATE",
+            (user_id,),
+        )
+        otp_row = cur.fetchone()
+        if not otp_row:
+            return {"ok": False, "status": 400, "error": "Mã xác minh không hợp lệ hoặc đã được sử dụng."}
+        if int(otp_row["attempts"]) >= max_tries:
+            return {"ok": False, "status": 429, "error": "Bạn đã nhập sai quá 5 lần. Mã xác minh đã bị vô hiệu hóa."}
+        if otp_row["used_at"] is not None:
+            return {"ok": False, "status": 400, "error": "Mã xác minh không hợp lệ hoặc đã được sử dụng."}
+        if bool(otp_row["is_expired"]):
+            return {"ok": False, "status": 400, "error": "Mã xác minh đã hết hạn. Vui lòng gửi lại mã."}
+
+        if not _verify_otp_hash(user_id, otp, str(otp_row["otp_hash"]), secret_key):
+            new_attempts = int(otp_row["attempts"]) + 1
+            cur.execute(
+                "UPDATE password_reset_otps "
+                "SET attempts = %s, "
+                "    used_at = CASE WHEN %s >= %s THEN UTC_TIMESTAMP() ELSE used_at END "
+                "WHERE id=%s AND used_at IS NULL",
+                (new_attempts, new_attempts, max_tries, int(otp_row["id"])),
+            )
+            if new_attempts >= max_tries:
+                return {
+                    "ok": False,
+                    "status": 429,
+                    "error": "Bạn đã nhập sai quá 5 lần. Mã xác minh đã bị vô hiệu hóa.",
+                }
+            return {"ok": False, "status": 400, "error": "Mã xác minh không đúng."}
+
+        cur.execute(
+            "UPDATE password_reset_otps "
+            "SET used_at = UTC_TIMESTAMP() "
+            "WHERE id=%s AND used_at IS NULL AND expires_at > UTC_TIMESTAMP() AND attempts < %s",
+            (int(otp_row["id"]), max_tries),
+        )
+        if cur.rowcount != 1:
+            return {"ok": False, "status": 400, "error": "Mã xác minh không hợp lệ hoặc đã được sử dụng."}
+
+        cur.execute(
+            "UPDATE password_reset_otps SET used_at = UTC_TIMESTAMP() "
+            "WHERE user_id=%s AND used_at IS NULL",
+            (user_id,),
+        )
+        temp_password = _generate_temporary_password(temp_password_length)
+        cur.execute(
+            "UPDATE users SET password_hash=%s, must_change_password=1 WHERE user_id=%s",
+            (generate_password_hash(temp_password), user_id),
+        )
+        return {"ok": True, "temporary_password": temp_password}
+
+
+def change_user_password(
+    user_id: int,
+    current_password: str,
+    new_password: str,
+    confirm_password: str,
+) -> None:
+    if not current_password or not current_password.strip():
+        raise ValueError("Vui lòng nhập mật khẩu hiện tại.")
+    if not new_password or not new_password.strip():
+        raise ValueError("Vui lòng nhập mật khẩu mới.")
+    if not confirm_password or not confirm_password.strip():
+        raise ValueError("Vui lòng xác nhận mật khẩu mới.")
+    if len(new_password) < 8:
+        raise ValueError("Mật khẩu mới phải có ít nhất 8 ký tự.")
+    if len(new_password) > 128:
+        raise ValueError("Mật khẩu mới không được vượt quá 128 ký tự.")
+    if new_password != confirm_password:
+        raise ValueError("Mật khẩu xác nhận không khớp.")
+    if new_password == current_password:
+        raise ValueError("Mật khẩu mới phải khác mật khẩu hiện tại.")
+
+    with transaction() as (_, cur):
+        cur.execute(
+            "SELECT user_id, password_hash, status FROM users WHERE user_id=%s FOR UPDATE",
+            (int(user_id),),
+        )
+        row = cur.fetchone()
+        if not row or row.get("status") != "active":
+            raise PermissionError("Tài khoản đã bị vô hiệu hóa.")
+        if not check_password_hash(row["password_hash"], current_password):
+            raise ValueError("Mật khẩu hiện tại không đúng.")
+        cur.execute(
+            "UPDATE users SET password_hash=%s, must_change_password=0 WHERE user_id=%s",
+            (generate_password_hash(new_password), int(user_id)),
+        )
+
+
+def force_change_user_password(
+    user_id: int,
+    new_password: str,
+    confirm_password: str,
+) -> dict[str, Any] | None:
+    if not new_password or not new_password.strip():
+        raise ValueError("Vui lòng nhập mật khẩu mới.")
+    if not confirm_password or not confirm_password.strip():
+        raise ValueError("Vui lòng xác nhận mật khẩu mới.")
+    if len(new_password) < 8:
+        raise ValueError("Mật khẩu mới phải có ít nhất 8 ký tự.")
+    if len(new_password) > 128:
+        raise ValueError("Mật khẩu mới không được vượt quá 128 ký tự.")
+    if new_password != confirm_password:
+        raise ValueError("Mật khẩu xác nhận không khớp.")
+
+    with transaction() as (_, cur):
+        cur.execute(
+            "SELECT user_id, password_hash, status, must_change_password FROM users WHERE user_id=%s FOR UPDATE",
+            (int(user_id),),
+        )
+        row = cur.fetchone()
+        if not row or row.get("status") != "active":
+            raise PermissionError("Tài khoản đã bị vô hiệu hóa.")
+        if not int(row.get("must_change_password") or 0):
+            raise ValueError("Tài khoản không ở trạng thái bắt buộc đổi mật khẩu.")
+        if check_password_hash(row["password_hash"], new_password):
+            raise ValueError("Mật khẩu mới phải khác mật khẩu tạm thời hiện tại.")
+        cur.execute(
+            "UPDATE users SET password_hash=%s, must_change_password=0 WHERE user_id=%s",
+            (generate_password_hash(new_password), int(user_id)),
+        )
+    return get_user_by_id(int(user_id))
 

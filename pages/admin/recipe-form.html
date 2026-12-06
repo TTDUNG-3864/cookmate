@@ -215,20 +215,60 @@
             <div class="admin-card__header form-section-header">
               <div class="form-section-icon"><i class="fa-solid fa-image"></i></div>
               <div>
-                <h3 class="admin-card__title form-section-title">2. Hình ảnh & Khẩu phần</h3>
-                <p class="form-section-desc">Hình ảnh minh họa rõ nét và số khẩu phần ăn gốc</p>
+                <h3 class="admin-card__title form-section-title">2. Hình ảnh & Khẩu phần <span class="required text-danger">*</span></h3>
+                <p class="form-section-desc">Tải ảnh từ thiết bị hoặc nhập URL hình ảnh món ăn (chỉ cần chọn 1 trong 2 phương thức)</p>
               </div>
             </div>
             <div class="admin-card__body">
               <div class="form-grid-2">
                 <div>
-                  <div class="form-group mb-2">
-                    <label for="adminRecipeImage" class="form-label font-bold">URL Hình ảnh</label>
-                    <input type="text" id="adminRecipeImage" class="form-input" placeholder="https://images.unsplash.com/photo-...">
-                    <div class="text-xs text-secondary mt-1">Dán URL ảnh món ăn sắc nét (Unsplash, Imgur, CDN...)</div>
+                  <!-- Phương thức A: Tải ảnh từ thiết bị -->
+                  <div class="form-group mb-3" id="uploadImageMethodBox">
+                    <label class="form-label font-bold">Phương thức A: Tải ảnh từ thiết bị</label>
+                    <input type="file" id="recipeImageFile" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" style="display:none;">
+                    <div id="imageDropzone" class="recipe-upload-dropzone" style="border: 2px dashed rgba(232, 93, 42, 0.35); border-radius: 12px; padding: 16px; text-align: center; background: #FFFDF9; transition: all 0.2s ease;">
+                      <div style="font-size: 26px; color: #E85D2A; margin-bottom: 6px;">
+                        <i class="fa-solid fa-cloud-arrow-up"></i>
+                      </div>
+                      <button type="button" class="btn btn-outline btn-sm" id="chooseImageFileBtn">
+                        <i class="fa-solid fa-upload"></i> Chọn ảnh từ thiết bị
+                      </button>
+                      <div class="text-xs text-secondary mt-2">Kéo thả ảnh vào đây hoặc nhấn để chọn file (JPG, JPEG, PNG, WebP • tối đa 5 MB)</div>
+                    </div>
+
+                    <div id="selectedFileInfo" style="display:none; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #F0FDF4; border: 1px solid #BBF7D0;">
+                      <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                        <div style="min-width:0; flex:1;">
+                          <div class="text-xs font-bold" style="color:#166534; word-break:break-all;">
+                            <i class="fa-solid fa-file-image"></i> <span id="selectedFileName"></span>
+                          </div>
+                          <div class="text-xs text-secondary" id="selectedFileSize"></div>
+                        </div>
+                        <div style="display:flex; gap:6px;">
+                          <button type="button" class="btn btn-ghost btn-sm" id="changeImageFileBtn" style="padding:4px 10px; font-size:12px;">
+                            <i class="fa-solid fa-rotate"></i> Thay ảnh
+                          </button>
+                          <button type="button" class="btn btn-ghost btn-sm text-danger" id="clearImageFileBtn" style="padding:4px 10px; font-size:12px;">
+                            <i class="fa-solid fa-trash-can"></i> Xóa ảnh đã chọn
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
-                  <div class="recipe-image-preview-card" id="imagePreview" style="display:none;">
-                    <img id="imagePreviewImg" src="" alt="Xem trước ảnh" onerror="this.parentElement.style.display='none'">
+
+                  <div class="text-xs font-bold text-secondary text-center my-2">— HOẶC —</div>
+
+                  <!-- Phương thức B: Nhập URL -->
+                  <div class="form-group mb-2" id="urlImageMethodBox">
+                    <label for="adminRecipeImage" class="form-label font-bold">Phương thức B: URL Hình ảnh</label>
+                    <input type="text" id="adminRecipeImage" class="form-input" placeholder="https://images.unsplash.com/photo-...">
+                    <div class="text-xs text-secondary mt-1">Dán URL ảnh món ăn sắc nét (JPG, PNG, WebP) nếu không tải ảnh từ máy</div>
+                  </div>
+
+                  <div class="form-error" id="recipeImageError" style="display:none; color:#DC2626; font-size:12.5px; margin-top:6px;"></div>
+
+                  <div class="recipe-image-preview-card mt-3" id="imagePreview" style="display:none;">
+                    <img id="imagePreviewImg" src="" alt="Xem trước ảnh">
                   </div>
                 </div>
 
@@ -300,24 +340,16 @@
               <div class="form-section-icon"><i class="fa-solid fa-circle-check"></i></div>
               <div>
                 <h3 class="admin-card__title form-section-title">5. Kiểm tra & Xuất bản quản trị</h3>
-                <p class="form-section-desc">Rà soát và xuất bản công thức trực tiếp lên website CookMate</p>
+                <p class="form-section-desc">Hoàn tất và thêm công thức vào hệ thống</p>
               </div>
             </div>
             <div class="admin-card__body">
-              <div class="recipe-submit-notice recipe-submit-notice--admin mb-6">
-                <div class="recipe-submit-notice__icon"><i class="fa-solid fa-shield-halved"></i></div>
-                <div class="recipe-submit-notice__content">
-                  <strong>Quyền Quản trị viên (Admin):</strong>
-                  <p>Công thức tạo tại đây sẽ được xuất bản công khai ngay lập tức lên website CookMate (trạng thái <strong>Đã duyệt</strong>) mà không cần qua hàng đợi chờ duyệt.</p>
-                </div>
-              </div>
-
               <div class="form-submit-actions">
                 <button type="submit" class="btn btn-primary btn-lg" id="saveRecipeBtn">
-                  <i class="fa-solid fa-cloud-arrow-up"></i> <span>Xuất bản công thức ngay</span>
+                  <i class="fa-solid fa-plus"></i> <span>Thêm công thức</span>
                 </button>
-                <a href="recipes.html" class="btn btn-ghost btn-lg">
-                  <i class="fa-solid fa-arrow-left"></i> <span>Hủy bỏ & Quay lại</span>
+                <a href="recipes.html" class="btn btn-ghost btn-lg" id="cancelAdminRecipeBtn">
+                  <i class="fa-solid fa-arrow-left"></i> <span>Hủy / Quay lại</span>
                 </a>
               </div>
             </div>
@@ -345,6 +377,30 @@
   <script>
     var isEdit = false;
     var editId = null;
+    var selectedImageFile = null;
+    var objectPreviewUrl = null;
+    var urlImageLoadError = false;
+    var MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+    var ALLOWED_IMAGE_EXT_RE = /\.(jpg|jpeg|png|webp)$/i;
+    var ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+
+    function formatFileBytes(bytes) {
+      if (bytes < 1024) return bytes + ' B';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function showImageError(msg) {
+      var errEl = document.getElementById('recipeImageError');
+      if (!errEl) return;
+      if (msg) {
+        errEl.textContent = msg;
+        errEl.style.display = 'block';
+      } else {
+        errEl.textContent = '';
+        errEl.style.display = 'none';
+      }
+    }
 
     document.addEventListener('DOMContentLoaded', function() {
       if (!checkAdminAuth()) return;
@@ -360,7 +416,7 @@
         isEdit = true;
         editId = idParam;
         document.getElementById('pageHeaderTitle').textContent = 'Chỉnh sửa công thức (Admin)';
-        document.getElementById('saveRecipeBtn').innerHTML = '<i class="fa-solid fa-save"></i> Cập nhật & Xuất bản';
+        document.getElementById('saveRecipeBtn').innerHTML = '<i class="fa-solid fa-save"></i> <span>Thêm công thức</span>';
         loadRecipeData(idParam);
       } else {
         addIngRow();
@@ -417,17 +473,167 @@
       });
     }
 
+    function clearSelectedFile(hidePreview) {
+      selectedImageFile = null;
+      var fileInput = document.getElementById('recipeImageFile');
+      if (fileInput) fileInput.value = '';
+      var infoBox = document.getElementById('selectedFileInfo');
+      if (infoBox) infoBox.style.display = 'none';
+      if (objectPreviewUrl) {
+        try { URL.revokeObjectURL(objectPreviewUrl); } catch (e) {}
+        objectPreviewUrl = null;
+      }
+      if (hidePreview) {
+        var preview = document.getElementById('imagePreview');
+        var img = document.getElementById('imagePreviewImg');
+        if (preview) preview.style.display = 'none';
+        if (img) img.removeAttribute('src');
+      }
+    }
+
+    function handleSelectedImageFile(file) {
+      if (!file) return;
+      showImageError('');
+      urlImageLoadError = false;
+
+      var fileName = String(file.name || '');
+      var mime = String(file.type || '').toLowerCase();
+      var validExt = ALLOWED_IMAGE_EXT_RE.test(fileName);
+      var validMime = !mime || ALLOWED_IMAGE_MIMES.indexOf(mime) !== -1;
+
+      if (!validExt || !validMime) {
+        clearSelectedFile(true);
+        showImageError('Định dạng ảnh không hợp lệ. Vui lòng chọn file JPG, JPEG, PNG hoặc WebP.');
+        return;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        clearSelectedFile(true);
+        showImageError('Dung lượng ảnh vượt quá giới hạn tối đa 5 MB.');
+        return;
+      }
+
+      var urlInput = document.getElementById('adminRecipeImage');
+      if (urlInput) urlInput.value = '';
+
+      if (objectPreviewUrl) {
+        try { URL.revokeObjectURL(objectPreviewUrl); } catch (e) {}
+      }
+      selectedImageFile = file;
+      objectPreviewUrl = URL.createObjectURL(file);
+
+      var nameEl = document.getElementById('selectedFileName');
+      var sizeEl = document.getElementById('selectedFileSize');
+      var infoBox = document.getElementById('selectedFileInfo');
+      if (nameEl) nameEl.textContent = file.name;
+      if (sizeEl) sizeEl.textContent = 'Dung lượng: ' + formatFileBytes(file.size);
+      if (infoBox) infoBox.style.display = 'block';
+
+      var preview = document.getElementById('imagePreview');
+      var img = document.getElementById('imagePreviewImg');
+      if (img && preview) {
+        img.onload = function() {
+          preview.style.display = 'block';
+        };
+        img.onerror = function() {
+          preview.style.display = 'none';
+          clearSelectedFile(false);
+          showImageError('File đã chọn không phải hình ảnh hợp lệ.');
+        };
+        img.src = objectPreviewUrl;
+        preview.style.display = 'block';
+      }
+    }
+
     function setupImagePreview() {
       var input = document.getElementById('adminRecipeImage');
+      var fileInput = document.getElementById('recipeImageFile');
+      var chooseBtn = document.getElementById('chooseImageFileBtn');
+      var changeBtn = document.getElementById('changeImageFileBtn');
+      var clearBtn = document.getElementById('clearImageFileBtn');
+      var dropzone = document.getElementById('imageDropzone');
       var preview = document.getElementById('imagePreview');
       var img = document.getElementById('imagePreviewImg');
 
+      if (chooseBtn && fileInput) {
+        chooseBtn.addEventListener('click', function(e) {
+          e.stopPropagation();
+          fileInput.click();
+        });
+      }
+      if (changeBtn && fileInput) {
+        changeBtn.addEventListener('click', function() {
+          fileInput.click();
+        });
+      }
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function() {
+          clearSelectedFile(true);
+          showImageError('');
+        });
+      }
+      if (fileInput) {
+        fileInput.addEventListener('change', function() {
+          if (fileInput.files && fileInput.files[0]) {
+            handleSelectedImageFile(fileInput.files[0]);
+          }
+        });
+      }
+      if (dropzone && fileInput) {
+        dropzone.addEventListener('click', function(e) {
+          if (e.target && e.target.id === 'chooseImageFileBtn') return;
+          fileInput.click();
+        });
+        dropzone.addEventListener('dragover', function(e) {
+          e.preventDefault();
+          dropzone.style.borderColor = '#E85D2A';
+          dropzone.style.background = '#FFF7ED';
+        });
+        dropzone.addEventListener('dragleave', function(e) {
+          e.preventDefault();
+          dropzone.style.borderColor = 'rgba(232, 93, 42, 0.35)';
+          dropzone.style.background = '#FFFDF9';
+        });
+        dropzone.addEventListener('drop', function(e) {
+          e.preventDefault();
+          dropzone.style.borderColor = 'rgba(232, 93, 42, 0.35)';
+          dropzone.style.background = '#FFFDF9';
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+            handleSelectedImageFile(e.dataTransfer.files[0]);
+          }
+        });
+      }
+
       input.addEventListener('input', function() {
-        if (input.value.trim()) {
-          img.src = input.value.trim();
+        var url = input.value.trim();
+        showImageError('');
+        urlImageLoadError = false;
+        if (url) {
+          clearSelectedFile(false);
+          if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(url) && !/^\/?static\/uploads\/recipes\//i.test(url)) {
+            preview.style.display = 'none';
+            urlImageLoadError = true;
+            showImageError('URL hình ảnh không đúng định dạng (cần bắt đầu bằng http:// hoặc https://).');
+            return;
+          }
+          img.onload = function() {
+            urlImageLoadError = false;
+            showImageError('');
+            preview.style.display = 'block';
+          };
+          img.onerror = function() {
+            if (input.value.trim() === url) {
+              preview.style.display = 'none';
+              urlImageLoadError = true;
+              showImageError('Không thể tải ảnh từ URL đã nhập. Vui lòng kiểm tra lại liên kết ảnh.');
+            }
+          };
+          img.src = typeof getImageUrl === 'function' ? getImageUrl(url) : url;
           preview.style.display = 'block';
         } else {
-          preview.style.display = 'none';
+          if (!selectedImageFile) {
+            preview.style.display = 'none';
+            img.removeAttribute('src');
+          }
         }
       });
     }
@@ -563,12 +769,23 @@
       var desc = document.getElementById('adminRecipeDesc').value.trim();
       var catId = document.getElementById('adminRecipeCategory').value;
       var occasion = document.getElementById('adminRecipeOccasion').value;
-      var fallbackCatImg = typeof getCategoryFallbackImage === 'function' ? getCategoryFallbackImage(catId) : '../../assets/images/categories/mon-chinh.svg';
-      var image = document.getElementById('adminRecipeImage').value.trim() || fallbackCatImg;
+      var image = document.getElementById('adminRecipeImage').value.trim();
       var prepTime = parseInt(document.getElementById('adminPrepTime').value, 10) || 15;
       var cookTime = parseInt(document.getElementById('adminCookTime').value, 10) || 30;
       var difficulty = document.getElementById('adminDifficulty').value || 'Trung bình';
       var servings = parseInt(document.getElementById('adminServings').value, 10) || 4;
+
+      if (!selectedImageFile && !image) {
+        showImageError('Vui lòng cung cấp URL ảnh hoặc tải ảnh từ thiết bị.');
+        document.getElementById('recipeImageError').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      if (!selectedImageFile && urlImageLoadError) {
+        showImageError('URL hình ảnh không hợp lệ hoặc không thể tải ảnh.');
+        document.getElementById('recipeImageError').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      showImageError('');
 
       // Collect ingredients
       var ingredients = [];
@@ -600,7 +817,7 @@
       var submitBtn = document.getElementById('saveRecipeBtn');
       if (submitBtn) {
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang xuất bản...';
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang lưu...</span>';
       }
 
       var data = {
@@ -610,8 +827,9 @@
         categoryId: parseInt(catId, 10) || catId,
         category: catId,
         occasion: occasion || null,
-        image: image,
-        imageUrl: image,
+        image: selectedImageFile ? '' : image,
+        imageUrl: selectedImageFile ? '' : image,
+        imageFile: selectedImageFile || null,
         prepTime: prepTime,
         cookTime: cookTime,
         difficulty: difficulty,
@@ -647,7 +865,7 @@
         CookMateUI.showToast((err && err.message) || 'Không thể lưu công thức. Vui lòng thử lại.', 'error');
         if (submitBtn) {
           submitBtn.disabled = false;
-          submitBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu &amp; Xuất bản ngay';
+          submitBtn.innerHTML = '<i class="fa-solid fa-plus"></i> <span>Thêm công thức</span>';
         }
       });
     }

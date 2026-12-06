@@ -14,7 +14,10 @@ from dotenv import dotenv_values, load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 BASE_DIR = PROJECT_ROOT
 ENV_FILE = PROJECT_ROOT / ".env"
-_PROCESS_ENV = {name: os.environ.get(name, "") for name in ("APP_ENV", "GEMINI_API_KEY", "GOOGLE_API_KEY")}
+_PROCESS_ENV = {
+    name: os.environ.get(name, "")
+    for name in ("APP_ENV", "GEMINI_API_KEY", "GOOGLE_API_KEY", "DEMO_MODE", "TRUST_PROXY_HEADERS")
+}
 _DOTENV = dict(dotenv_values(ENV_FILE))
 _RUNTIME_APP_ENV = str(_PROCESS_ENV["APP_ENV"] or _DOTENV.get("APP_ENV") or "development").strip().lower()
 _LOCAL_DEVELOPMENT = _RUNTIME_APP_ENV == "development"
@@ -30,6 +33,57 @@ def _clean_secret(value: object) -> str:
     if len(text) >= 2 and text[0] == text[-1] and text[0] in ("'", '"'):
         text = text[1:-1].strip()
     return text
+
+
+def resolve_demo_mode(
+    process_env: dict[str, object], dotenv_values_map: dict[str, object], *, development: bool
+) -> bool:
+    """Resolve DEMO_MODE safely: ignore stray local .env DEMO_MODE in production."""
+    if not development:
+        return _clean_secret(process_env.get("DEMO_MODE")).lower() == "true"
+    dotenv_val = _clean_secret(dotenv_values_map.get("DEMO_MODE"))
+    if dotenv_val:
+        return dotenv_val.lower() == "true"
+    return _clean_secret(process_env.get("DEMO_MODE")).lower() == "true"
+
+
+def resolve_trust_proxy_headers(
+    process_env: dict[str, object], dotenv_values_map: dict[str, object], *, development: bool
+) -> bool:
+    """Resolve TRUST_PROXY_HEADERS safely (default False; ignore .env in production)."""
+    if not development:
+        return _clean_secret(process_env.get("TRUST_PROXY_HEADERS")).lower() == "true"
+    dotenv_val = _clean_secret(dotenv_values_map.get("TRUST_PROXY_HEADERS"))
+    if dotenv_val:
+        return dotenv_val.lower() == "true"
+    return _clean_secret(process_env.get("TRUST_PROXY_HEADERS")).lower() == "true"
+
+
+def apply_environment_defaults(config: dict[str, object], overrides: dict[str, object] | None = None) -> None:
+    """Re-evaluate security defaults when APP_ENV is set or overridden on create_app()."""
+    override_keys = set((overrides or {}).keys())
+    app_env = str(config.get("APP_ENV") or "development").strip().lower()
+    config["APP_ENV"] = app_env
+    is_production = app_env == "production"
+    if is_production:
+        if "DEMO_MODE" not in override_keys:
+            config["DEMO_MODE"] = resolve_demo_mode(_PROCESS_ENV, _DOTENV, development=False)
+        if "SESSION_COOKIE_SECURE" not in override_keys:
+            config["SESSION_COOKIE_SECURE"] = True
+        if "SESSION_COOKIE_SAMESITE" not in override_keys:
+            config["SESSION_COOKIE_SAMESITE"] = "None"
+        if "TRUST_PROXY_HEADERS" not in override_keys:
+            config["TRUST_PROXY_HEADERS"] = resolve_trust_proxy_headers(_PROCESS_ENV, _DOTENV, development=False)
+    elif "APP_ENV" in override_keys:
+        is_development = app_env == "development"
+        if "DEMO_MODE" not in override_keys:
+            config["DEMO_MODE"] = resolve_demo_mode(_PROCESS_ENV, _DOTENV, development=is_development)
+        if "SESSION_COOKIE_SECURE" not in override_keys:
+            config["SESSION_COOKIE_SECURE"] = False
+        if "SESSION_COOKIE_SAMESITE" not in override_keys:
+            config["SESSION_COOKIE_SAMESITE"] = "Lax"
+        if "TRUST_PROXY_HEADERS" not in override_keys:
+            config["TRUST_PROXY_HEADERS"] = resolve_trust_proxy_headers(_PROCESS_ENV, _DOTENV, development=is_development)
 
 
 def resolve_gemini_api_key(
@@ -61,6 +115,8 @@ def resolve_gemini_api_key(
 _GEMINI_API_KEY, _GEMINI_API_KEY_SOURCE, _GEMINI_API_KEY_CONFLICT, _GEMINI_KEY_SOURCES = resolve_gemini_api_key(
     _PROCESS_ENV, _DOTENV, development=_LOCAL_DEVELOPMENT
 )
+_DEMO_MODE = resolve_demo_mode(_PROCESS_ENV, _DOTENV, development=_LOCAL_DEVELOPMENT)
+_TRUST_PROXY_HEADERS = resolve_trust_proxy_headers(_PROCESS_ENV, _DOTENV, development=_LOCAL_DEVELOPMENT)
 
 
 def allowed_origins() -> tuple[str, ...]:
@@ -110,6 +166,19 @@ class Config:
     SESSION_COOKIE_SAMESITE = "None" if APP_ENV == "production" else "Lax"
     SESSION_COOKIE_SECURE = APP_ENV == "production"
     PERMANENT_SESSION_LIFETIME = timedelta(days=7)
+    DEMO_MODE = _DEMO_MODE
+    TRUST_PROXY_HEADERS = _TRUST_PROXY_HEADERS
+    OTP_LENGTH = max(6, int(os.getenv("OTP_LENGTH", "6")))
+    OTP_EXPIRY_MINUTES = max(1, int(os.getenv("OTP_EXPIRY_MINUTES", "5")))
+    OTP_MAX_ATTEMPTS = max(1, int(os.getenv("OTP_MAX_ATTEMPTS", "5")))
+    OTP_RESEND_COOLDOWN_SECONDS = max(0, int(os.getenv("OTP_RESEND_COOLDOWN_SECONDS", "60")))
+    OTP_RATE_LIMIT_MAX_REQUESTS = max(1, int(os.getenv("OTP_RATE_LIMIT_MAX_REQUESTS", "5")))
+    OTP_RATE_LIMIT_WINDOW_SECONDS = max(60, int(os.getenv("OTP_RATE_LIMIT_WINDOW_SECONDS", "900")))
+    OTP_IP_RATE_LIMIT_MAX = max(1, int(os.getenv("OTP_IP_RATE_LIMIT_MAX", "30")))
+    OTP_IP_RATE_LIMIT_WINDOW_SECONDS = max(60, int(os.getenv("OTP_IP_RATE_LIMIT_WINDOW_SECONDS", "300")))
+    TEMP_PASSWORD_LENGTH = max(16, int(os.getenv("TEMP_PASSWORD_LENGTH", "16")))
+    RECIPE_UPLOAD_DIR = os.getenv("RECIPE_UPLOAD_DIR", str(BASE_DIR / "static" / "uploads" / "recipes"))
+    RECIPE_IMAGE_MAX_BYTES = max(1024, int(os.getenv("RECIPE_IMAGE_MAX_BYTES", str(5 * 1024 * 1024))))
 
     @classmethod
     def validate(cls) -> None:

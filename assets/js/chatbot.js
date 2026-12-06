@@ -267,7 +267,7 @@
       '</div>' +
       '<div class="cmcb-prompts" id="cmcbPrompts"></div>' +
       '<form class="cmcb-form" id="cmcbForm">' +
-        '<textarea class="cmcb-input" id="cmcbInput" maxlength="2000" rows="1" aria-label="Câu hỏi cho Đầu bếp CookMate AI" placeholder="Nhập nguyên liệu hoặc món ăn cần hỏi (Enter gửi, Shift+Enter xuống dòng)..."></textarea>' +
+        '<textarea class="cmcb-input" id="cmcbInput" maxlength="2000" rows="1" aria-label="Câu hỏi cho Đầu bếp CookMate AI" placeholder="Nhập nguyên liệu hoặc món ăn cần hỏi..."></textarea>' +
         '<button class="cmcb-send" id="cmcbSend" type="submit" aria-label="Gửi câu hỏi">➤</button>' +
       '</form>';
 

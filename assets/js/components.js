@@ -5,9 +5,14 @@
 var CookMateUI = {
   // Toast notifications
   toastContainer: null,
+  _activeEscHandler: null,
 
   initToast: function () {
-    if (this.toastContainer) return;
+    var existing = document.getElementById('toastContainer');
+    if (existing) {
+      this.toastContainer = existing;
+      return;
+    }
     this.toastContainer = createElement('div', {
       className: 'toast-container',
       id: 'toastContainer'
@@ -28,13 +33,21 @@ var CookMateUI = {
       info: 'fa-circle-info'
     };
 
-    var toast = createElement('div', { className: 'toast toast-' + type });
+    var safeMsg = escapeHtml(String(message == null ? '' : message));
+    var toast = createElement('div', { className: 'toast toast--' + type + ' toast-' + type });
     toast.innerHTML =
-      '<i class="fa-solid ' + (icons[type] || icons.info) + ' toast-icon"></i>' +
-      '<span class="toast-message">' + escapeHtml(message) + '</span>' +
-      '<button class="toast-close" onclick="this.parentElement.remove()">' +
+      '<i class="fa-solid ' + (icons[type] || icons.info) + ' toast__icon toast-icon"></i>' +
+      '<div class="toast__content"><span class="toast__message toast-message">' + safeMsg + '</span></div>' +
+      '<button type="button" class="toast__close toast-close" aria-label="Đóng thông báo">' +
       '<i class="fa-solid fa-xmark"></i>' +
       '</button>';
+
+    var closeBtn = toast.querySelector('.toast__close');
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        toast.remove();
+      });
+    }
 
     this.toastContainer.appendChild(toast);
 
@@ -44,11 +57,12 @@ var CookMateUI = {
     });
 
     setTimeout(function () {
+      if (!toast.parentElement) return;
       toast.classList.remove('toast-show');
-      toast.classList.add('toast-hide');
+      toast.classList.add('toast-exit', 'toast-hide');
       setTimeout(function () {
-        toast.remove();
-      }, 300);
+        if (toast.parentElement) toast.remove();
+      }, 250);
     }, duration);
   },
 
@@ -58,51 +72,70 @@ var CookMateUI = {
   showModal: function (options) {
     if (!options) options = {};
     var title = options.title || '';
+    var subtitle = options.subtitle || '';
     var content = options.content || '';
     var footer = options.footer || '';
     var size = options.size || 'medium';
     var onClose = options.onClose || null;
 
+    if (this._activeEscHandler) {
+      document.removeEventListener('keydown', this._activeEscHandler);
+      this._activeEscHandler = null;
+    }
+
     // Remove existing modal
     var existing = document.getElementById('cookmate-modal');
     if (existing) existing.remove();
 
-    var modal = createElement('div', { className: 'modal', id: 'cookmate-modal' });
+    var modal = createElement('div', {
+      className: 'modal active modal-show',
+      id: 'cookmate-modal',
+      role: 'dialog',
+      'aria-modal': 'true'
+    });
     modal.innerHTML =
-      '<div class="modal-backdrop"></div>' +
-      '<div class="modal-dialog modal-' + size + '">' +
-      '<div class="modal-header">' +
-      '<h3 class="modal-title">' + title + '</h3>' +
-      '<button class="modal-close" id="modalCloseBtn">' +
+      '<div class="modal__backdrop modal-backdrop"></div>' +
+      '<div class="modal__content modal-dialog modal-' + size + '">' +
+      '<div class="modal__header modal-header">' +
+      '<div class="modal__header-titles">' +
+      '<h3 class="modal__title modal-title">' + title + '</h3>' +
+      (subtitle ? '<p class="modal__subtitle">' + escapeHtml(subtitle) + '</p>' : '') +
+      '</div>' +
+      '<button type="button" class="modal__close modal-close" id="modalCloseBtn" aria-label="Đóng">' +
       '<i class="fa-solid fa-xmark"></i>' +
       '</button>' +
       '</div>' +
-      '<div class="modal-body">' + content + '</div>' +
-      (footer ? '<div class="modal-footer">' + footer + '</div>' : '') +
+      '<div class="modal__body modal-body">' + content + '</div>' +
+      (footer ? '<div class="modal__footer modal-footer">' + footer + '</div>' : '') +
       '</div>';
 
     document.body.appendChild(modal);
-    requestAnimationFrame(function () {
-      modal.classList.add('modal-show');
-    });
 
+    var self = this;
+    var closed = false;
     var closeModal = function () {
-      modal.classList.remove('modal-show');
-      setTimeout(function () {
-        modal.remove();
-        if (onClose) onClose();
-      }, 300);
+      if (closed) return;
+      closed = true;
+      if (self._activeEscHandler) {
+        document.removeEventListener('keydown', self._activeEscHandler);
+        self._activeEscHandler = null;
+      }
+      modal.classList.remove('active', 'modal-show');
+      if (modal.parentElement) modal.remove();
+      if (onClose) onClose();
     };
 
-    modal.querySelector('.modal-backdrop').addEventListener('click', closeModal);
-    modal.querySelector('#modalCloseBtn').addEventListener('click', closeModal);
+    var backdrop = modal.querySelector('.modal__backdrop');
+    if (backdrop) backdrop.addEventListener('click', closeModal);
+    var closeBtn = modal.querySelector('#modalCloseBtn');
+    if (closeBtn) closeBtn.addEventListener('click', closeModal);
 
     var escHandler = function (e) {
       if (e.key === 'Escape') {
         closeModal();
-        document.removeEventListener('keydown', escHandler);
       }
     };
+    this._activeEscHandler = escHandler;
     document.addEventListener('keydown', escHandler);
 
     return { modal: modal, close: closeModal };

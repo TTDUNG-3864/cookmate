@@ -71,19 +71,60 @@ function formatNumber(num) {
   return num.toString();
 }
 
+function parseUtcDate(dateStr) {
+  if (!dateStr) return null;
+  if (dateStr instanceof Date) return isNaN(dateStr.getTime()) ? null : dateStr;
+  var raw = String(dateStr).trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(raw)) {
+    raw = raw.replace(' ', 'T') + 'Z';
+  }
+  var d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+}
+
 function formatDate(dateStr) {
-  var d = new Date(dateStr);
-  return d.toLocaleDateString('vi-VN', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric'
-  });
+  var d = parseUtcDate(dateStr);
+  if (!d) return '';
+  try {
+    return d.toLocaleDateString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    });
+  } catch (e) {
+    return d.toLocaleDateString('vi-VN');
+  }
+}
+
+function formatDateTimeVN(dateStr) {
+  var d = parseUtcDate(dateStr);
+  if (!d) return 'Chưa cập nhật';
+  try {
+    var parts = new Intl.DateTimeFormat('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).formatToParts(d);
+    var map = {};
+    parts.forEach(function (p) { map[p.type] = p.value; });
+    if (map.day && map.month && map.year && map.hour && map.minute) {
+      return map.day + '/' + map.month + '/' + map.year + ' ' + map.hour + ':' + map.minute;
+    }
+  } catch (e) {}
+  return formatDate(dateStr);
 }
 
 function timeAgo(dateStr) {
+  var date = parseUtcDate(dateStr);
+  if (!date) return 'Vừa xong';
   var now = new Date();
-  var date = new Date(dateStr);
-  var diff = Math.floor((now - date) / 1000);
+  var diff = Math.floor((now.getTime() - date.getTime()) / 1000);
   if (diff < 60) return 'Vừa xong';
   if (diff < 3600) return Math.floor(diff / 60) + ' phút trước';
   if (diff < 86400) return Math.floor(diff / 3600) + ' giờ trước';
@@ -194,6 +235,8 @@ function getImageUrl(url, fallback) {
       return CATEGORY_PHOTO_MAP[baseName] || fallback || getCategoryFallbackImage('1');
     }
     if (trimmed.indexOf('assets/') === 0) return getBasePath() + trimmed;
+    if (trimmed.indexOf('static/') === 0) return '/' + trimmed;
+    if (trimmed.indexOf('/static/') === 0) return trimmed;
   }
   return url;
 }

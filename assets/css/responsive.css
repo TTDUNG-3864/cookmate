@@ -358,16 +358,16 @@
   }
 
   /* Modal full width mobile */
-  .modal__content {
-    max-width: none;
-    max-height: 100vh;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-    margin-top: auto;
+  .modal__content,
+  .modal-dialog {
+    max-width: 100%;
+    max-height: min(92vh, calc(100vh - 16px));
+    border-radius: var(--radius-lg);
   }
 
   .modal {
-    align-items: flex-end;
-    padding: 0;
+    align-items: center;
+    padding: 8px 12px;
   }
 
   /* Admin layout */

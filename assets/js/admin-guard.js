@@ -20,10 +20,15 @@
     .then(function(response){if(!response.ok)throw new Error('Backend unavailable');return response.json();})
     .then(function(data){
       window.__COOKMATE_CSRF_TOKEN__=data&&data.csrfToken||'';
-      adminUser=data&&data.authenticated&&data.user&&data.user.role==='admin'?data.user:null;
+      var usr=data&&data.authenticated&&data.user?data.user:null;
+      if(usr&&(usr.must_change_password||usr.mustChangePassword)){
+        if(root)root.style.visibility='';
+        return false;
+      }
+      adminUser=usr&&usr.role==='admin'?usr:null;
       window.__COOKMATE_ADMIN_USER__=adminUser;
       if(adminUser){if(root)root.style.visibility='';return true;}
-      deny(data&&data.user||null);return false;
+      deny(usr);return false;
     })
     .catch(function(){
       if(root)root.style.visibility='';

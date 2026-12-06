@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 from typing import Any
 
-EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9](?:[A-Za-z0-9._%+-]*[A-Za-z0-9])?@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"
+)
 
 
 def clean_text(value: Any, *, maximum: int, required: bool = False) -> str:
@@ -18,7 +20,13 @@ def clean_text(value: Any, *, maximum: int, required: bool = False) -> str:
 
 
 def valid_email(value: Any) -> str:
-    email = clean_text(value, maximum=150, required=True).lower()
+    if not isinstance(value, str):
+        raise ValueError("Enter a valid email address.")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        raise ValueError("Enter a valid email address.")
+    email = value.strip().lower()
+    if not email or len(email) > 150 or ".." in email:
+        raise ValueError("Enter a valid email address.")
     if not EMAIL_RE.fullmatch(email):
         raise ValueError("Enter a valid email address.")
     return email

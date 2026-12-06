@@ -150,7 +150,6 @@
               <select id="statusFilter" class="form-select form-select-sm" onchange="renderRecipeTable()">
                 <option value="all">Tất cả trạng thái</option>
                 <option value="approved">Đã duyệt (Công khai)</option>
-                <option value="pending">Chờ duyệt</option>
                 <option value="rejected">Bị từ chối</option>
               </select>
               <select id="categoryFilter" class="form-select form-select-sm" onchange="renderRecipeTable()">
@@ -270,10 +269,14 @@
       var catVal = catFilter ? catFilter.value : 'all';
       var statusVal = statusFilter ? statusFilter.value : 'all';
 
-      // IMPORTANT: Use getAllRecipesRaw or includeAll = true to see all recipes
-      var all = CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true);
+      // IMPORTANT: Pending recipes belong exclusively to approve-recipes.html; recipes.html only shows approved & rejected recipes
+      var all = CookMateStorage.getManagedRecipes
+        ? CookMateStorage.getManagedRecipes()
+        : (CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true));
       
-      var recipes = all.slice();
+      var recipes = all.filter(function(r) {
+        return String(r.status || 'approved').toLowerCase() !== 'pending';
+      });
 
       if (keyword) {
         recipes = recipes.filter(function(r) {
@@ -359,6 +362,14 @@
                 <a href="../recipe-detail.html?id=${r.id}" class="btn btn-ghost btn-sm" title="Xem trên web" target="_blank">
                   <i class="fa-solid fa-arrow-up-right-from-square text-primary"></i>
                 </a>
+                <button type="button" class="btn btn-ghost btn-sm text-danger btn-delete-recipe"
+                        onclick="openDeleteRecipeModal(${r.id})"
+                        title="Xóa công thức"
+                        data-tooltip="Xóa công thức"
+                        aria-label="Xóa công thức"
+                        data-recipe-id="${r.id}">
+                  <i class="fa-solid fa-trash-can"></i>
+                </button>
               </div>
             </td>
           </tr>
@@ -372,6 +383,57 @@
         pagEl.innerHTML = CookMateUI.createPagination(curPage, totalPages, 'goToAdminRecipePage');
       }
     }
+
+    window.openDeleteRecipeModal = function(recipeId) {
+      var all = CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true);
+      var target = all.find(function(item) { return String(item.id) === String(recipeId); });
+      var recipeTitle = (target && (target.title || target.name)) || ('#' + recipeId);
+
+      if (typeof CookMateUI === 'undefined' || typeof CookMateUI.showModal !== 'function') return;
+
+      var modalRef = CookMateUI.showModal({
+        title: 'Xác nhận xóa công thức',
+        content:
+          '<p style="margin:0;font-size:15px;line-height:1.6;color:#374151;">' +
+            'Bạn có chắc chắn muốn xóa công thức <strong>' + escapeHtml(recipeTitle) + '</strong> không? ' +
+            'Thao tác này sẽ khiến công thức không còn xuất hiện trên CookMate.' +
+          '</p>',
+        footer:
+          '<button type="button" class="btn btn-secondary" id="cancelDeleteRecipeBtn">Hủy</button>' +
+          '<button type="button" class="btn btn-danger" id="confirmDeleteRecipeBtn">' +
+            '<i class="fa-solid fa-trash-can"></i> <span>Xác nhận xóa</span>' +
+          '</button>',
+        size: 'small'
+      });
+
+      var modalEl = modalRef.modal;
+      var cancelBtn = modalEl.querySelector('#cancelDeleteRecipeBtn');
+      var confirmBtn = modalEl.querySelector('#confirmDeleteRecipeBtn');
+
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', function() {
+          modalRef.close();
+        });
+      }
+
+      if (confirmBtn) {
+        confirmBtn.addEventListener('click', function() {
+          confirmBtn.disabled = true;
+          confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang xóa...</span>';
+
+          CookMateStorage.adminDeleteRecipe(recipeId).then(function() {
+            modalRef.close();
+            renderRecipeTable();
+            updatePendingBadge();
+            CookMateUI.showToast('Đã xóa công thức thành công', 'success');
+          }).catch(function(err) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = '<i class="fa-solid fa-trash-can"></i> <span>Xác nhận xóa</span>';
+            CookMateUI.showToast((err && err.message) || 'Không thể xóa công thức.', 'error');
+          });
+        });
+      }
+    };
 
   </script>
 </body>

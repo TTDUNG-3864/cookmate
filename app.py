@@ -11,10 +11,29 @@ from typing import Any
 
 from flask import Flask, jsonify, request, send_from_directory, session
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-from backend.config import BASE_DIR, Config
+from backend.config import BASE_DIR, Config, apply_environment_defaults
 from backend.database.connection import check_database, fetch_all
 from backend.routes.api import api
+from backend.security.authentication import current_user
+from backend.security.rate_limit import OTPRateLimiter
+
+CSRF_EXPLICIT_PATHS = frozenset({
+    "/api/auth/forgot-password",
+    "/api/auth/verify-otp",
+    "/api/auth/resend-otp",
+})
+
+FORCE_PASSWORD_CHANGE_ALLOWED_PATHS = frozenset({
+    "/api/auth/csrf",
+    "/api/auth/me",
+    "/api/auth/logout",
+    "/api/auth/login",
+    "/api/auth/force-change-password",
+    "/api/auth/change-password",
+    "/api/health",
+})
 
 
 def create_app(config_overrides: dict | None = None) -> Flask:
@@ -25,8 +44,15 @@ def create_app(config_overrides: dict | None = None) -> Flask:
     app.config.from_object(Config)
     if config_overrides:
         app.config.update(config_overrides)
+    apply_environment_defaults(app.config, config_overrides)
     if not app.config.get("SECRET_KEY"):
         raise RuntimeError("COOKMATE_SECRET_KEY is required. Set it in the root .env file.")
+    if bool(app.config.get("TRUST_PROXY_HEADERS", False)):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=0, x_port=0, x_prefix=0)
+    app.extensions["otp_rate_limiter"] = OTPRateLimiter(
+        secret_key=str(app.config["SECRET_KEY"]),
+        use_db=True,
+    )
 
     ai_logger=logging.getLogger("backend.gemini_manager")
     if not app.config.get("TESTING"):
@@ -50,11 +76,27 @@ def create_app(config_overrides: dict | None = None) -> Flask:
             if normalized not in allowed and normalized != own_origin:
                 return jsonify({"success":False,"error":"Origin is not allowed."}),403
         if request.method in {"POST","PUT","PATCH","DELETE"} and request.path.startswith("/api/"):
-            if session.get("user_id"):
+            if session.get("user_id") or request.path.rstrip("/") in CSRF_EXPLICIT_PATHS:
                 supplied=request.headers.get("X-CSRF-Token","")
                 expected=session.get("csrf_token","")
-                if not supplied or not expected or not hmac.compare_digest(supplied,expected):
+                if (
+                    not isinstance(supplied,str)
+                    or not isinstance(expected,str)
+                    or not supplied
+                    or not expected
+                    or not hmac.compare_digest(supplied,expected)
+                ):
                     return jsonify({"success":False,"error":"CSRF validation failed."}),403
+        if request.path.startswith("/api/") and session.get("user_id"):
+            normalized_path = request.path.rstrip("/")
+            if normalized_path not in FORCE_PASSWORD_CHANGE_ALLOWED_PATHS:
+                user = current_user()
+                if user and user.get("must_change_password"):
+                    return jsonify({
+                        "success": False,
+                        "must_change_password": True,
+                        "error": "Bạn cần đổi mật khẩu tạm thời trước khi tiếp tục sử dụng hệ thống.",
+                    }), 403
 
     @app.after_request
     def apply_cors(response):
@@ -99,14 +141,28 @@ def create_app(config_overrides: dict | None = None) -> Flask:
     def serve_index():
         return send_from_directory(BASE_DIR,"index.html")
 
+    @app.get("/static/uploads/recipes/<path:filename>")
+    def serve_recipe_uploads(filename: str):
+        upload_dir = app.config.get("RECIPE_UPLOAD_DIR") or str(BASE_DIR / "static" / "uploads" / "recipes")
+        return send_from_directory(upload_dir, filename)
+
+    @app.get("/pages/<path:_prefix>/static/uploads/recipes/<path:filename>")
+    def serve_nested_recipe_uploads(_prefix: str, filename: str):
+        upload_dir = app.config.get("RECIPE_UPLOAD_DIR") or str(BASE_DIR / "static" / "uploads" / "recipes")
+        return send_from_directory(upload_dir, filename)
+
     @app.get("/pages/<path:filename>")
     def serve_pages(filename: str):
         return send_from_directory(BASE_DIR / "pages",filename)
 
     @app.get("/static/<path:filename>")
     def static_alias(filename: str):
+        static_candidate = (BASE_DIR / "static" / filename).resolve()
+        if str(static_candidate).startswith(str((BASE_DIR / "static").resolve())) and static_candidate.is_file():
+            return send_from_directory(BASE_DIR / "static", filename)
         return send_from_directory(BASE_DIR / "assets",filename)
 
+    os.makedirs(str(app.config.get("RECIPE_UPLOAD_DIR") or (BASE_DIR / "static" / "uploads" / "recipes")), exist_ok=True)
     return app
 
 
