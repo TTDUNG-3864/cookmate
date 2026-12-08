@@ -149,6 +149,13 @@ class Config:
     GEMINI_SECONDARY_MODEL = GEMINI_FALLBACK_MODEL
     GEMINI_TIMEOUT = max(1, int(os.getenv("GEMINI_TIMEOUT", "28")))
     GEMINI_MAX_RETRIES = max(0, min(3, int(os.getenv("GEMINI_MAX_RETRIES", "1"))))
+    NUTRITION_LOOKUP_TIMEOUT = max(2, int((os.getenv("NUTRITION_LOOKUP_TIMEOUT") or "15").strip()))
+    NUTRITION_LOOKUP_MAX_RETRIES = max(0, min(3, int((os.getenv("NUTRITION_LOOKUP_MAX_RETRIES") or "1").strip())))
+    NUTRITION_LOOKUP_CACHE_TTL_HOURS = max(1, int((os.getenv("NUTRITION_LOOKUP_CACHE_TTL_HOURS") or "24").strip()))
+    NUTRITION_LOOKUP_FAILURE_COOLDOWN_SECONDS = max(
+        0, int((os.getenv("NUTRITION_LOOKUP_FAILURE_COOLDOWN_SECONDS") or "300").strip())
+    )
+    USDA_API_KEY = _clean_secret(os.getenv("USDA_API_KEY", ""))
     OLLAMA_BASE_URL = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434").rstrip("/")
     OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen3.5:4b").strip()
     OLLAMA_TIMEOUT = max(1, int(os.getenv("OLLAMA_TIMEOUT", "90")))

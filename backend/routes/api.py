@@ -14,11 +14,21 @@ from typing import Any
 from flask import Blueprint, current_app, jsonify, request, session
 
 from backend.database.connection import check_database
+from backend.database import nutrition_repository as nutrition_repo
 from backend.database import repositories as repo
 from backend.security.authentication import admin_required, current_user, login_required
 from backend.security.validators import clean_text, safe_int, valid_email
+from backend.services import nutrition_lookup_service
 from backend.services.ai_search_service import search_online
 from backend.services.chatbot_service import answer_message
+from backend.services.nutrition_service import (
+    NUTRIENT_FIELDS,
+    build_synonym_map,
+    calculate_recipe_nutrition,
+    find_exact_or_alias_match,
+    format_ingredient_record,
+    sanitize_nutrient_value,
+)
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
@@ -545,11 +555,44 @@ def ingredients():
     return jsonify({"ingredients":rows,"total":len(rows)})
 
 
+@api.get("/ingredients/search")
+def search_ingredients():
+    query = str(request.args.get("q") or "").strip()
+    limit = safe_int(request.args.get("limit", 15), minimum=1, maximum=30, default=15)
+    rows = nutrition_repo.search_ingredients_with_synonyms(query, limit=limit) if query else []
+    return jsonify({"success": True, "query": query, "ingredients": rows, "total": len(rows)})
+
+
+@api.post("/ingredients/lookup")
+@login_required
+def lookup_ingredient():
+    body = _body()
+    try:
+        name = clean_text(body.get("name"), maximum=200, required=True)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    unit = clean_text(body.get("unit"), maximum=40) or None
+    force_retry = bool(body.get("forceRetry", body.get("force_retry", False)))
+    result = nutrition_lookup_service.lookup_or_create_ingredient(
+        name,
+        preferred_unit=unit,
+        allow_external=True,
+        force_retry=force_retry,
+    )
+    return jsonify(result)
+
+
 @api.post("/ingredients")
 @admin_required
 def create_ingredient():
-    try:return jsonify({"success":True,"ingredient":repo.save_ingredient(_body())}),201
-    except ValueError as exc:return _error(str(exc))
+    try:
+        return jsonify({"success":True,"ingredient":repo.save_ingredient(_body())}),201
+    except ValueError as exc:
+        return _error(str(exc))
+    except Exception as exc:
+        if getattr(exc,"errno",None)==1062:
+            return _error("Tên nguyên liệu đã tồn tại.",409)
+        raise
 
 
 @api.put("/ingredients/<int:ingredient_id>")
@@ -558,7 +601,12 @@ def update_ingredient(ingredient_id: int):
     try:
         row=repo.save_ingredient(_body(),ingredient_id)
         return jsonify({"success":True,"ingredient":row}) if row else _error("Không tìm thấy nguyên liệu.",404)
-    except ValueError as exc:return _error(str(exc))
+    except ValueError as exc:
+        return _error(str(exc))
+    except Exception as exc:
+        if getattr(exc,"errno",None)==1062:
+            return _error("Tên nguyên liệu đã tồn tại.",409)
+        raise
 
 
 @api.delete("/ingredients/<int:ingredient_id>")
@@ -647,6 +695,138 @@ def admin_reject_recipe(recipe_id: int):
     return jsonify({"success":True,"recipe":row}) if row else _error("Công thức không còn ở trạng thái chờ duyệt.",409)
 
 
+@api.post("/admin/recipes/<int:recipe_id>/clarify")
+@admin_required
+def admin_clarify_recipe(recipe_id: int):
+    body = _body()
+    raw_iid = body.get("ingredientId") if "ingredientId" in body else body.get("ingredient_id")
+    ingredient_id: int | None = None
+    if raw_iid is not None and str(raw_iid).strip() != "":
+        try:
+            ingredient_id = safe_int(raw_iid, minimum=1, maximum=2_147_483_647)
+        except ValueError as exc:
+            return _error(str(exc), 400)
+    try:
+        result = nutrition_repo.create_clarification_notification(
+            recipe_id,
+            current_user()["id"],
+            str(body.get("message") or body.get("note") or ""),
+            ingredient_id=ingredient_id,
+        )
+        return jsonify({"success": True, "notification": result, **result})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+def _validate_admin_ingredient_payload(body: dict[str, Any]) -> dict[str, Any]:
+    cleaned = dict(body)
+    if "baseUnit" in body or "base_unit" in body:
+        bu = str(body.get("baseUnit") or body.get("base_unit") or "").strip().lower()
+        if bu and bu not in ("g", "ml"):
+            raise ValueError("Đơn vị gốc (baseUnit) chỉ hỗ trợ 'g' hoặc 'ml'.")
+    src_url = str(body.get("sourceUrl") or body.get("source_url") or "").strip()
+    if src_url and not re.match(r"^https?://[^\s/$.?#].[^\s]*$", src_url, re.I):
+        raise ValueError("URL nguồn tham khảo phải bắt đầu bằng http:// hoặc https://.")
+    for field in NUTRIENT_FIELDS:
+        if field in body:
+            val = sanitize_nutrient_value(body.get(field), field, allow_none=True)
+            max_allowed = 1000.0 if field == "calories" else 100.0
+            if val is not None and val > max_allowed:
+                raise ValueError(f"Giá trị {field} không được vượt quá {int(max_allowed)}.")
+            cleaned[field] = val
+    return cleaned
+
+
+@api.get("/admin/ingredients")
+@admin_required
+def admin_list_ingredients():
+    status_filter = str(request.args.get("filter") or "all").strip()
+    query = str(request.args.get("q") or "").strip()
+    category = str(request.args.get("category") or "").strip()
+    data = nutrition_repo.admin_list_ingredients(status_filter=status_filter, query=query, category=category)
+    return jsonify({"success": True, **data})
+
+
+@api.get("/admin/ingredients/<int:ingredient_id>")
+@admin_required
+def admin_ingredient_detail(ingredient_id: int):
+    detail = nutrition_repo.admin_get_ingredient_detail(ingredient_id)
+    return jsonify({"success": True, **detail}) if detail else _error("Không tìm thấy nguyên liệu.", 404)
+
+
+@api.post("/admin/ingredients")
+@admin_required
+def admin_create_ingredient():
+    try:
+        cleaned = _validate_admin_ingredient_payload(_body())
+        result = nutrition_repo.admin_save_ingredient(cleaned, None, admin_id=current_user()["id"])
+        return jsonify({"success": True, **result}), 201
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    except Exception as exc:
+        if getattr(exc, "errno", None) == 1062:
+            return _error("Tên nguyên liệu đã tồn tại.", 409)
+        raise
+
+
+@api.put("/admin/ingredients/<int:ingredient_id>")
+@admin_required
+def admin_update_ingredient(ingredient_id: int):
+    try:
+        cleaned = _validate_admin_ingredient_payload(_body())
+        result = nutrition_repo.admin_save_ingredient(cleaned, ingredient_id, admin_id=current_user()["id"])
+        return jsonify({"success": True, **result}) if result else _error("Không tìm thấy nguyên liệu.", 404)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    except Exception as exc:
+        if getattr(exc, "errno", None) == 1062:
+            return _error("Tên nguyên liệu đã tồn tại.", 409)
+        raise
+
+
+@api.post("/admin/ingredients/<int:ingredient_id>/verify")
+@admin_required
+def admin_verify_ingredient(ingredient_id: int):
+    try:
+        cleaned = _validate_admin_ingredient_payload(_body())
+        result = nutrition_repo.admin_verify_ingredient(ingredient_id, current_user()["id"], cleaned)
+        return jsonify({"success": True, **result}) if result else _error("Không tìm thấy nguyên liệu.", 404)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/ingredients/<int:ingredient_id>/reject")
+@admin_required
+def admin_reject_ingredient(ingredient_id: int):
+    reason = str(_body().get("reason") or "")
+    result = nutrition_repo.admin_reject_ingredient(ingredient_id, current_user()["id"], reason=reason)
+    return jsonify({"success": True, **result}) if result else _error("Không tìm thấy nguyên liệu.", 404)
+
+
+@api.post("/admin/ingredients/<int:ingredient_id>/retry-lookup")
+@admin_required
+def admin_retry_ingredient_lookup(ingredient_id: int):
+    result = nutrition_lookup_service.retry_ingredient_lookup(ingredient_id)
+    return jsonify({"success": True, **result}) if result else _error("Không tìm thấy nguyên liệu.", 404)
+
+
+@api.get("/notifications")
+@login_required
+def user_notifications():
+    rows = nutrition_repo.get_user_notifications(current_user()["id"])
+    unread_count = sum(1 for item in rows if not item.get("isRead"))
+    return jsonify({"success": True, "notifications": rows, "unreadCount": unread_count, "total": len(rows)})
+
+
+@api.post("/notifications/<int:notification_id>/read")
+@login_required
+def read_notification(notification_id: int):
+    ok = nutrition_repo.mark_notification_read(notification_id, current_user()["id"])
+    return jsonify({"success": True, "notificationId": notification_id}) if ok else _error("Không tìm thấy thông báo.", 404)
+
+
 # Compatibility routes used by the retained admin pages. They share the same RBAC checks.
 @api.post("/recipes/<int:recipe_id>/approve")
 @admin_required
@@ -718,20 +898,80 @@ def delete_comment(comment_id: int):
 
 @api.post("/nutrition/estimate")
 def nutrition_estimate():
-    body=_body(); items=body.get("ingredients") or []
-    servings=max(1,min(50,int(body.get("servings") or 2)))
-    lookup={item["name"].lower():item for item in repo.list_ingredients()}
-    totals={key:0.0 for key in ("calories","protein","fat","carbs","fiber")}
+    body = _body()
+    items = body.get("ingredients") or []
+    if not isinstance(items, list):
+        return _error("ingredients must be a list.", 400)
+    raw_servings = body.get("servings")
+    if raw_servings is None or str(raw_servings).strip() == "":
+        servings = 2
+    else:
+        try:
+            servings = safe_int(raw_servings, minimum=1, maximum=50)
+        except ValueError as exc:
+            return _error(str(exc), 400)
+
+    raw_ings, raw_syns = nutrition_repo._load_all_ingredients_and_synonyms()
+    formatted_all = [format_ingredient_record(r) for r in raw_ings]
+    by_id = {int(item["id"]): item for item in formatted_all}
+    syn_map = build_synonym_map(raw_syns)
+
+    resolved_rows: list[dict[str, Any]] = []
     for item in items:
-        if not isinstance(item,dict): continue
-        found=lookup.get(str(item.get("name") or "").lower())
-        if not found: continue
-        try: amount=float(re.sub(r"[^0-9.,]","",str(item.get("amount") or "1")).replace(",","."))
-        except ValueError: amount=1
-        unit=str(item.get("unit") or "g").lower(); factor=amount/100 if unit in ("g","ml","100g","100ml") else amount
-        for key in totals: totals[key]+=float(found.get(key) or 0)*factor
-    nutrition={key:round(value/servings,1) for key,value in totals.items()}
-    return jsonify({"success":True,"nutrition":nutrition,"basis":"estimated per serving using ingredient values per 100g/100ml"})
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or item.get("ingredient_name") or "").strip()
+        raw_iid = item.get("ingredientId") if "ingredientId" in item else item.get("ingredient_id")
+        matched: dict[str, Any] | None = None
+        if raw_iid is not None and str(raw_iid).strip() != "":
+            try:
+                iid = int(raw_iid)
+                if iid > 0:
+                    matched = by_id.get(iid)
+            except (TypeError, ValueError):
+                matched = None
+        if matched is None and name:
+            matched = find_exact_or_alias_match(name, formatted_all, synonyms=syn_map)
+
+        row_payload: dict[str, Any] = {
+            "name": name or (matched["name"] if matched else ""),
+            "amount": item.get("amount"),
+            "quantity": item.get("quantity"),
+            "unit": item.get("unit"),
+        }
+        if matched:
+            row_payload.update({
+                "ingredientId": matched["id"],
+                "baseUnit": matched["baseUnit"],
+                "nutritionStatus": matched["nutritionStatus"],
+                "per100": {
+                    field: matched.get(field)
+                    for field in NUTRIENT_FIELDS
+                },
+            })
+        else:
+            row_payload["ingredientId"] = None
+        resolved_rows.append(row_payload)
+
+    calc = calculate_recipe_nutrition(resolved_rows, servings=servings)
+    return jsonify({
+        "success": True,
+        "servings": calc["servings"],
+        "nutrition": calc["perServing"],
+        "totals": calc["totals"],
+        "perServing": calc["perServing"],
+        "partialTotals": calc["partialTotals"],
+        "partialPerServing": calc["partialPerServing"],
+        "nutritionStatus": calc["nutritionStatus"],
+        "missingFields": calc["missingFields"],
+        "insufficientFields": calc["insufficientFields"],
+        "unsupportedUnits": calc["unsupportedUnits"],
+        "unlinkedIngredients": calc["unlinkedIngredients"],
+        "unverifiedIngredients": calc["unverifiedIngredients"],
+        "failedIngredients": calc["failedIngredients"],
+        "rows": calc["rows"],
+        "basis": "deterministic calculation per serving using ingredient values per 100g/100ml",
+    })
 
 
 @api.post("/chatbot/sessions")

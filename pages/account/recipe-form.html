@@ -192,6 +192,8 @@
           <button type="button" class="btn btn-outline btn-sm" id="addIngredientBtn">
             <i class="fa-solid fa-plus"></i> Thêm nguyên liệu
           </button>
+
+          <div id="recipeNutritionSummary" class="recipe-nutrition-summary"></div>
         </div>
 
         <!-- SECTION 4: CÁC BƯỚC CHẾ BIẾN -->
@@ -251,6 +253,7 @@
   <script src="../../assets/js/components.js"></script>
   <script src="../../assets/js/navigation.js"></script>
   <script src="../../assets/js/app.js"></script>
+  <script src="../../assets/js/nutrition-form.js"></script>
   <script>
     var isEditMode = false;
     var editRecipeId = null;
@@ -294,6 +297,16 @@
 
       populateCategories();
       setupImagePreview();
+
+      if (window.CookMateNutritionForm) {
+        CookMateNutritionForm.init({
+          formSelector: '#recipeForm',
+          listSelector: '#ingredientsList',
+          servingsSelector: '#recipeServings',
+          addBtnSelector: '#addIngredientBtn',
+          summaryId: 'recipeNutritionSummary'
+        });
+      }
 
       /* Check if editing */
       var params = new URLSearchParams(window.location.search);
@@ -512,16 +525,26 @@
       var row = document.createElement('div');
       row.className = 'dynamic-row ingredient-row';
       row.setAttribute('data-index', idx);
+      var ingId = data.ingredientId || data.id;
+      if (ingId !== undefined && ingId !== null && ingId !== '' && !isNaN(Number(ingId)) && Number(ingId) > 0) {
+        row.setAttribute('data-ingredient-id', String(Math.floor(Number(ingId))));
+      }
+      var rawAmt = (data.amount !== undefined && data.amount !== null && data.amount !== '')
+        ? data.amount
+        : ((data.quantity !== undefined && data.quantity !== null && data.quantity !== '') ? data.quantity : '');
       row.innerHTML =
         '<div class="dynamic-row-fields">' +
-          '<input type="text" class="form-input ingredient-name" placeholder="Tên nguyên liệu" value="' + escapeAttr(data.name || '') + '">' +
-          '<input type="number" class="form-input ingredient-amount" placeholder="Số lượng" min="0" step="any" value="' + escapeAttr(String(data.amount || data.quantity || '')) + '">' +
-          '<input type="text" class="form-input ingredient-unit" placeholder="Đơn vị (g, ml, ...)" value="' + escapeAttr(data.unit || '') + '">' +
+          '<input type="text" class="form-input ingredient-name" placeholder="Tên nguyên liệu" value="' + escapeAttr(String(data.name || data.ingredient_name || '')) + '">' +
+          '<input type="number" class="form-input ingredient-amount" placeholder="Số lượng" min="0" step="any" value="' + escapeAttr(String(rawAmt)) + '">' +
+          '<input type="text" class="form-input ingredient-unit" placeholder="Đơn vị (g, kg, ml, l)" value="' + escapeAttr(String(data.unit || '')) + '">' +
         '</div>' +
         '<button type="button" class="btn btn-icon btn-danger-icon dynamic-row-delete" title="Xóa nguyên liệu" onclick="removeIngredientRow(this)">' +
           '<i class="fas fa-trash"></i>' +
         '</button>';
       container.appendChild(row);
+      if (window.CookMateNutritionForm) {
+        CookMateNutritionForm.bindRow(row, data);
+      }
     }
 
     function removeIngredientRow(btn) {
@@ -534,6 +557,9 @@
         return;
       }
       row.remove();
+      if (window.CookMateNutritionForm) {
+        CookMateNutritionForm.recalculate();
+      }
     }
 
     function addStepRow(data) {
@@ -591,11 +617,7 @@
       return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
-    function loadRecipeForEdit(recipeId) {
-      var allRecipes = CookMateStorage.getAllRecipes ? CookMateStorage.getAllRecipes(true) : [];
-      var numId = parseInt(recipeId, 10);
-      var recipe = allRecipes.find(function(r) { return r.id === numId || r.id == recipeId; });
-
+    function hydrateRecipeForm(recipe) {
       if (!recipe) {
         if (typeof CookMateUI !== 'undefined') {
           CookMateUI.showToast('Không tìm thấy công thức', 'error');
@@ -606,12 +628,28 @@
 
       /* Verify ownership */
       var currentUser = CookMateStorage.getCurrentUser();
-      if (recipe.authorId !== currentUser.id && currentUser.role !== 'admin') {
+      if (!currentUser || (String(recipe.authorId) !== String(currentUser.id) && currentUser.role !== 'admin')) {
         if (typeof CookMateUI !== 'undefined') {
           CookMateUI.showToast('Bạn không có quyền chỉnh sửa công thức này', 'error');
         }
         setTimeout(function() { window.location.href = 'my-recipes.html'; }, 1500);
         return;
+      }
+
+      /* Show clarification note banner if Admin requested clarification */
+      var existingClarifyBanner = document.getElementById('formClarificationBanner');
+      if (existingClarifyBanner) existingClarifyBanner.remove();
+      if (recipe.clarificationNote) {
+        var banner = document.createElement('div');
+        banner.id = 'formClarificationBanner';
+        banner.className = 'clarification-banner-box mb-4';
+        banner.innerHTML =
+          '<strong><i class="fa-solid fa-comment-dots"></i> Yêu cầu bổ sung / làm rõ từ Quản trị viên:</strong>' +
+          '<p>' + escapeHtml(String(recipe.clarificationNote)) + '</p>';
+        var formEl = document.getElementById('recipeForm');
+        if (formEl && formEl.parentElement) {
+          formEl.parentElement.insertBefore(banner, formEl);
+        }
       }
 
       /* Fill form */
@@ -620,29 +658,40 @@
       document.getElementById('recipeCategory').value = recipe.categoryId || recipe.category || '';
       document.getElementById('recipeOccasion').value = recipe.occasion || '';
       document.getElementById('recipeImage').value = recipe.image || recipe.imageUrl || '';
-      document.getElementById('recipePrepTime').value = recipe.prepTime || '';
-      document.getElementById('recipeCookTime').value = recipe.cookTime || '';
+      document.getElementById('recipePrepTime').value = recipe.prepTime != null ? recipe.prepTime : '';
+      document.getElementById('recipeCookTime').value = recipe.cookTime != null ? recipe.cookTime : '';
       document.getElementById('recipeDifficulty').value = recipe.difficulty || 'Trung bình';
       document.getElementById('recipeServings').value = recipe.servings || 4;
 
       /* Trigger image preview */
       var imgUrl = recipe.image || recipe.imageUrl || '';
       if (imgUrl) {
-        document.getElementById('imagePreviewImg').src = imgUrl;
+        document.getElementById('imagePreviewImg').src = typeof getImageUrl === 'function' ? getImageUrl(imgUrl) : imgUrl;
         document.getElementById('imagePreview').style.display = 'block';
       }
 
       /* Ingredients */
+      var ingContainer = document.getElementById('ingredientsList');
+      if (ingContainer) ingContainer.innerHTML = '';
       var ingredients = recipe.ingredients || [];
       if (ingredients.length > 0) {
         ingredients.forEach(function(ing) {
-          addIngredientRow(ing);
+          if (typeof ing === 'string') {
+            addIngredientRow({ name: ing });
+          } else {
+            addIngredientRow(ing);
+          }
         });
       } else {
         addIngredientRow();
       }
+      if (window.CookMateNutritionForm) {
+        CookMateNutritionForm.recalculate();
+      }
 
       /* Steps */
+      var stepContainer = document.getElementById('stepsList');
+      if (stepContainer) stepContainer.innerHTML = '';
       var steps = recipe.steps || recipe.instructions || [];
       if (steps.length > 0) {
         steps.forEach(function(step) {
@@ -655,6 +704,42 @@
       } else {
         addStepRow();
       }
+    }
+
+    function loadRecipeForEdit(recipeId) {
+      var allRecipes = CookMateStorage.getAllRecipesRaw
+        ? CookMateStorage.getAllRecipesRaw()
+        : (CookMateStorage.getAllRecipes ? CookMateStorage.getAllRecipes(true) : []);
+      var numId = parseInt(recipeId, 10);
+      var recipe = allRecipes.find(function(r) { return r.id === numId || String(r.id) === String(recipeId); });
+
+      var needsDetailFetch = !recipe ||
+        !Array.isArray(recipe.ingredients) ||
+        (recipe.ingredients.length > 0 && (
+          recipe.ingredients[0].per100 === undefined ||
+          recipe.ingredients[0].nutritionStatus === undefined
+        ));
+
+      if (needsDetailFetch && CookMateStorage.fetchRecipeDetail) {
+        var currentUser = CookMateStorage.getCurrentUser();
+        var isAdmin = currentUser && currentUser.role === 'admin';
+        CookMateStorage.fetchRecipeDetail(recipeId, false, false).then(function(fresh) {
+          hydrateRecipeForm(fresh || recipe);
+        }).catch(function() {
+          if (isAdmin) {
+            CookMateStorage.fetchRecipeDetail(recipeId, false, true).then(function(freshAdmin) {
+              hydrateRecipeForm(freshAdmin || recipe);
+            }).catch(function() {
+              hydrateRecipeForm(recipe);
+            });
+          } else {
+            hydrateRecipeForm(recipe);
+          }
+        });
+        return;
+      }
+
+      hydrateRecipeForm(recipe);
     }
 
     function handleSubmit() {
@@ -693,21 +778,33 @@
         hasError = true;
       }
 
+      if (window.CookMateNutritionForm && !CookMateNutritionForm.validateNoDuplicates('#ingredientsList')) {
+        return;
+      }
+
       /* Collect ingredients */
       var ingredients = [];
-      var ingredientRows = document.querySelectorAll('#ingredientsList .ingredient-row');
-      ingredientRows.forEach(function(row) {
-        var ingName = row.querySelector('.ingredient-name').value.trim();
-        var ingAmount = row.querySelector('.ingredient-amount').value.trim();
-        var ingUnit = row.querySelector('.ingredient-unit').value.trim();
-        if (ingName) {
-          ingredients.push({
-            name: ingName,
-            amount: ingAmount ? parseFloat(ingAmount) : '',
-            unit: ingUnit
-          });
-        }
-      });
+      if (window.CookMateNutritionForm) {
+        ingredients = CookMateNutritionForm.collectIngredients('#ingredientsList');
+      } else {
+        var ingredientRows = document.querySelectorAll('#ingredientsList .ingredient-row');
+        ingredientRows.forEach(function(row) {
+          var ingName = row.querySelector('.ingredient-name').value.trim();
+          var ingAmount = row.querySelector('.ingredient-amount').value.trim();
+          var ingUnit = row.querySelector('.ingredient-unit').value.trim();
+          var rawId = row.getAttribute('data-ingredient-id');
+          var ingId = (rawId && !isNaN(Number(rawId)) && Number(rawId) > 0) ? Math.floor(Number(rawId)) : null;
+          if (ingName) {
+            var parsedAmt = ingAmount ? parseFloat(ingAmount.replace(',', '.')) : '';
+            ingredients.push({
+              ingredientId: ingId,
+              name: ingName,
+              amount: (parsedAmt !== '' && !isNaN(parsedAmt) && isFinite(parsedAmt)) ? parsedAmt : '',
+              unit: ingUnit
+            });
+          }
+        });
+      }
 
       if (ingredients.length === 0) {
         document.getElementById('ingredientsError').textContent = 'Vui lòng thêm ít nhất 1 nguyên liệu';

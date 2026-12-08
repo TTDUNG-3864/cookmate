@@ -4,14 +4,14 @@
 
 __pycache__/
 *.py[cod]
+*.pyc
+*.pyo
 .venv/
 venv/
+backups/
 
 *.log
 logs/
 .DS_Store
 
 database/*.db
-
-__pycache__/
-*.py[cod]

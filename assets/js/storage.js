@@ -30,33 +30,70 @@ var CookMateStorage = (function () {
     try { window.dispatchEvent(new CustomEvent(name, { detail: detail || {} })); } catch (e) {}
   }
 
-  function request(method, path, body) {
+  function createTimeoutSignal(timeoutMs) {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return { signal: AbortSignal.timeout(timeoutMs), cleanup: function () {} };
+    }
+    if (typeof AbortController !== 'undefined') {
+      var controller = new AbortController();
+      var timer = setTimeout(function () {
+        try { controller.abort(); } catch (e) {}
+      }, timeoutMs);
+      return {
+        signal: controller.signal,
+        cleanup: function () { clearTimeout(timer); }
+      };
+    }
+    return { signal: undefined, cleanup: function () {} };
+  }
+
+  function request(method, path, body, options) {
+    options = options || {};
+    var timeoutMs = (typeof options.timeoutMs === 'number' && options.timeoutMs > 0) ? options.timeoutMs : 15000;
+    var suppressOfflineNotice = Boolean(options.suppressOfflineNotice);
     if (!isHttpMode()) return Promise.reject(new Error('CookMate requires the Flask backend for account and data changes.'));
-    var tokenPromise = state.csrfToken ? Promise.resolve(state.csrfToken) : fetch(API_BASE + '/api/auth/csrf', { credentials: 'include' })
-      .then(function (res) { if (!res.ok) throw new Error('Backend unavailable.'); return res.json(); })
-      .then(function (data) { state.csrfToken = data.csrfToken || ''; return state.csrfToken; });
+    var csrfTimeout = createTimeoutSignal(Math.min(timeoutMs, 10000));
+    var tokenPromise = state.csrfToken ? Promise.resolve(state.csrfToken) : fetch(API_BASE + '/api/auth/csrf', {
+      credentials: 'include',
+      signal: csrfTimeout.signal
+    })
+      .then(function (res) { csrfTimeout.cleanup(); if (!res.ok) throw new Error('Backend unavailable.'); return res.json(); })
+      .then(function (data) { state.csrfToken = data.csrfToken || ''; return state.csrfToken; })
+      .catch(function (err) { csrfTimeout.cleanup(); throw err; });
     return tokenPromise.then(function (token) {
       var isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
       var headers = isFormData ? {} : { 'Content-Type': 'application/json' };
       if (token) headers['X-CSRF-Token'] = token;
+      var reqTimeout = createTimeoutSignal(timeoutMs);
       return fetch(API_BASE + path, {
         method: method, headers: headers, credentials: 'include',
         body: body == null || method === 'GET' ? undefined : (isFormData ? body : JSON.stringify(body)),
-        signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
+        signal: reqTimeout.signal
+      }).then(function (res) {
+        reqTimeout.cleanup();
+        return res;
+      }, function (err) {
+        reqTimeout.cleanup();
+        throw err;
       });
     }).then(function (response) {
       return response.json().catch(function () { return {}; }).then(function (data) {
         if (data.csrfToken) state.csrfToken = data.csrfToken;
         if (!response.ok) {
           var err = new Error(data.message || data.error || 'Không thể hoàn tất thao tác.');
-          err.code = data.error || '';
+          err.code = data.error || data.errorCode || '';
+          err.status = response.status;
+          err.data = data;
           throw err;
         }
         state.online = true;
         return data;
       });
     }).catch(function (error) {
-      if (/Failed to fetch|NetworkError|Backend unavailable|timed out/i.test(error.message || '')) {
+      var msg = (error && error.message) || '';
+      var isNetworkOrTimeout = (error && (error.name === 'TimeoutError' || error.name === 'AbortError')) ||
+        /Failed to fetch|NetworkError|Backend unavailable|timed out|aborted/i.test(msg);
+      if (!suppressOfflineNotice && isNetworkOrTimeout) {
         state.online = false;
         notify('cookmate:backend-unavailable', { message: 'Không kết nối được Backend. Các thay đổi chưa được lưu.' });
       }
@@ -64,12 +101,43 @@ var CookMateStorage = (function () {
     });
   }
 
+  function sanitizeIngredientPayloadList(list) {
+    if (!Array.isArray(list)) return [];
+    return list.map(function (item) {
+      if (!item || typeof item !== 'object') return item;
+      var copy = Object.assign({}, item);
+      if (copy.ingredientId !== undefined && copy.ingredientId !== null && copy.ingredientId !== '') {
+        var parsedId = Number(copy.ingredientId);
+        copy.ingredientId = (isFinite(parsedId) && parsedId > 0) ? Math.floor(parsedId) : null;
+      } else {
+        copy.ingredientId = null;
+      }
+      var rawAmt = copy.amount !== undefined ? copy.amount : copy.quantity;
+      if (rawAmt === '' || rawAmt === null || rawAmt === undefined) {
+        copy.amount = '';
+      } else if (typeof rawAmt === 'number') {
+        copy.amount = (isFinite(rawAmt) && rawAmt > 0) ? rawAmt : '';
+      } else {
+        var cleaned = String(rawAmt).trim().replace(',', '.');
+        var parsedAmt = parseFloat(cleaned);
+        copy.amount = (cleaned !== '' && !isNaN(parsedAmt) && isFinite(parsedAmt) && parsedAmt > 0) ? parsedAmt : '';
+      }
+      return copy;
+    });
+  }
+
   function buildRecipeRequestBody(recipe) {
     if (typeof FormData !== 'undefined' && recipe instanceof FormData) return recipe;
-    if (recipe && recipe.imageFile) {
+    var sanitized = recipe;
+    if (recipe && typeof recipe === 'object' && Array.isArray(recipe.ingredients)) {
+      sanitized = Object.assign({}, recipe, {
+        ingredients: sanitizeIngredientPayloadList(recipe.ingredients)
+      });
+    }
+    if (sanitized && sanitized.imageFile) {
       var fd = new FormData();
-      fd.append('image_file', recipe.imageFile);
-      var copy = Object.assign({}, recipe);
+      fd.append('image_file', sanitized.imageFile);
+      var copy = Object.assign({}, sanitized);
       delete copy.imageFile;
       copy.image = '';
       copy.imageUrl = '';
@@ -77,7 +145,7 @@ var CookMateStorage = (function () {
       fd.append('payload', JSON.stringify(copy));
       return fd;
     }
-    return recipe;
+    return sanitized;
   }
 
   function loadAdminData() {
@@ -579,6 +647,8 @@ var CookMateStorage = (function () {
           if(idx>=0) state.recipes[idx]=recipe;
           else if(recipe.status==='approved') state.recipes.push(recipe);
           state.myRecipes=state.myRecipes.map(function(r){return String(r.id)===String(recipe.id)?recipe:r;});
+          state.adminRecipes=state.adminRecipes.map(function(r){return String(r.id)===String(recipe.id)?recipe:r;});
+          state.pendingRecipes=state.pendingRecipes.map(function(r){return String(r.id)===String(recipe.id)?recipe:r;});
         }
         return recipe;
       });
@@ -615,8 +685,115 @@ var CookMateStorage = (function () {
     getAllComments: function(){return state.comments.slice();},
     resetAll: function(){return Promise.reject(new Error('Reset dữ liệu đã bị tắt để bảo vệ database.'));},
     estimateNutrition: function(ingredients,servings){
-      var list=Array.isArray(ingredients)?ingredients:[];
-      return request('POST','/api/nutrition/estimate',{ingredients:list,servings:servings||2}).then(function(data){return data.nutrition;});
+      var list=sanitizeIngredientPayloadList(Array.isArray(ingredients)?ingredients:[]);
+      return request('POST','/api/nutrition/estimate',{ingredients:list,servings:servings||2},{suppressOfflineNotice:true}).then(function(data){
+        return data&&data.nutrition!==undefined?data.nutrition:data;
+      });
+    },
+    estimateNutritionDetail: function(ingredients,servings){
+      var list=sanitizeIngredientPayloadList(Array.isArray(ingredients)?ingredients:[]);
+      return request('POST','/api/nutrition/estimate',{ingredients:list,servings:servings||2},{suppressOfflineNotice:true});
+    },
+    searchIngredients: function(query,limit){
+      var params=[];
+      if(query!==undefined&&query!==null) params.push('q='+encodeURIComponent(String(query)));
+      if(limit) params.push('limit='+encodeURIComponent(String(limit)));
+      return request('GET','/api/ingredients/search'+(params.length?'?'+params.join('&'):''),null,{suppressOfflineNotice:true});
+    },
+    lookupIngredient: function(name,unit,forceRetry){
+      return request('POST','/api/ingredients/lookup',{
+        name:String(name||''),
+        unit:unit||'',
+        forceRetry:Boolean(forceRetry)
+      },{timeoutMs:25000,suppressOfflineNotice:true});
+    },
+    getAdminIngredients: function(filter,query){
+      var params=[];
+      if(filter) params.push('filter='+encodeURIComponent(String(filter)));
+      if(query!==undefined&&query!==null&&String(query).trim()!=='') params.push('q='+encodeURIComponent(String(query)));
+      return request('GET','/api/admin/ingredients'+(params.length?'?'+params.join('&'):''));
+    },
+    getAdminIngredientDetail: function(ingredientId){
+      return request('GET','/api/admin/ingredients/'+encodeURIComponent(ingredientId));
+    },
+    saveAdminIngredient: function(payload,ingredientId){
+      var hasId=ingredientId!==undefined&&ingredientId!==null&&String(ingredientId)!=='';
+      var method=hasId?'PUT':'POST';
+      var path=hasId?('/api/admin/ingredients/'+encodeURIComponent(ingredientId)):'/api/admin/ingredients';
+      return request(method,path,payload||{}).then(function(data){
+        return store.refreshCatalogAndRecipes().catch(function(){}).then(function(){return data;});
+      });
+    },
+    deleteAdminIngredient: function(ingredientId){
+      return request('DELETE','/api/ingredients/'+encodeURIComponent(ingredientId),{}).then(function(data){
+        return store.refreshCatalogAndRecipes().catch(function(){}).then(function(){return data;});
+      });
+    },
+    verifyAdminIngredient: function(ingredientId,payload){
+      return request('POST','/api/admin/ingredients/'+encodeURIComponent(ingredientId)+'/verify',payload||{}).then(function(data){
+        return store.refreshCatalogAndRecipes().catch(function(){}).then(function(){return data;});
+      });
+    },
+    rejectAdminIngredient: function(ingredientId,reason){
+      return request('POST','/api/admin/ingredients/'+encodeURIComponent(ingredientId)+'/reject',{reason:reason||''}).then(function(data){
+        return store.refreshCatalogAndRecipes().catch(function(){}).then(function(){return data;});
+      });
+    },
+    retryIngredientLookup: function(ingredientId){
+      return request('POST','/api/admin/ingredients/'+encodeURIComponent(ingredientId)+'/retry-lookup',{},{timeoutMs:25000,suppressOfflineNotice:true}).then(function(data){
+        return store.refreshCatalogAndRecipes().catch(function(){}).then(function(){return data;});
+      });
+    },
+    requestRecipeClarification: function(recipeId,message,ingredientId){
+      var body={message:message||''};
+      if(ingredientId!==undefined&&ingredientId!==null&&String(ingredientId)!==''){
+        body.ingredientId=Number(ingredientId);
+      }
+      return request('POST','/api/admin/recipes/'+encodeURIComponent(recipeId)+'/clarify',body);
+    },
+    getNotifications: function(){
+      return request('GET','/api/notifications');
+    },
+    markNotificationRead: function(notificationId){
+      return request('POST','/api/notifications/'+encodeURIComponent(notificationId)+'/read',{});
+    },
+    refreshCatalogAndRecipes: function(){
+      var tasks=[
+        request('GET','/api/ingredients').then(function(data){
+          state.ingredients=(data&&data.ingredients)||[];
+        }).catch(function(){}),
+        request('GET','/api/recipes').then(function(data){
+          state.recipes=(data&&data.recipes)||[];
+        }).catch(function(){})
+      ];
+      if(state.user){
+        tasks.push(
+          request('GET','/api/recipes/my').then(function(data){
+            state.myRecipes=(data&&data.recipes)||[];
+          }).catch(function(){})
+        );
+      }
+      if(state.user&&state.user.role==='admin'){
+        tasks.push(
+          request('GET','/api/admin/recipes').then(function(data){
+            state.adminRecipes=(data&&data.recipes)||[];
+          }).catch(function(){})
+        );
+        tasks.push(
+          request('GET','/api/admin/pending-recipes').then(function(data){
+            state.pendingRecipes=(data&&data.recipes)||[];
+          }).catch(function(){})
+        );
+      }
+      return Promise.all(tasks).then(function(){
+        notify('cookmate:data-ready',{});
+        return {
+          ingredients:state.ingredients.slice(),
+          recipes:state.recipes.slice(),
+          adminRecipes:state.adminRecipes.slice(),
+          pendingRecipes:state.pendingRecipes.slice()
+        };
+      });
     }
   };
 

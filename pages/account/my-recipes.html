@@ -59,6 +59,9 @@
         </button>
       </div>
 
+      <!-- Clarification Notifications Container -->
+      <div id="clarificationAlertsContainer" class="clarification-alerts-wrap" style="display: none;"></div>
+
       <!-- Recipes Grid Container -->
       <div class="my-recipes-list" id="myRecipesList">
         <!-- Rendered by JS -->
@@ -105,6 +108,7 @@
   <script>
     var currentTab = 'all';
     var deleteTargetId = null;
+    var userNotifications = [];
 
     document.addEventListener('DOMContentLoaded', function() {
       if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
@@ -124,7 +128,88 @@
       setupTabs();
       setupDeleteModal();
       renderMyRecipes();
+      loadClarificationNotifications();
     });
+
+    function normalizeNotificationItem(n) {
+      if (!n || typeof n !== 'object') return null;
+      return {
+        id: n.id !== undefined ? n.id : (n.notificationId !== undefined ? n.notificationId : n.notification_id),
+        recipeId: n.recipeId !== undefined ? n.recipeId : n.recipe_id,
+        ingredientId: n.ingredientId !== undefined ? n.ingredientId : n.ingredient_id,
+        type: n.type || 'clarification_requested',
+        title: n.title || 'Yêu cầu làm rõ thông tin nguyên liệu',
+        message: n.message || '',
+        isRead: Boolean(n.isRead !== undefined ? n.isRead : n.is_read),
+        createdAt: n.createdAt || n.created_at || ''
+      };
+    }
+
+    function loadClarificationNotifications() {
+      if (typeof CookMateStorage === 'undefined' || typeof CookMateStorage.getNotifications !== 'function') return;
+      CookMateStorage.getNotifications().then(function(data) {
+        var list = (data && Array.isArray(data.notifications)) ? data.notifications : (Array.isArray(data) ? data : []);
+        userNotifications = list.map(normalizeNotificationItem).filter(Boolean);
+        renderClarificationAlerts();
+        renderMyRecipes();
+      }).catch(function() {
+        userNotifications = [];
+      });
+    }
+
+    function renderClarificationAlerts() {
+      var box = document.getElementById('clarificationAlertsContainer');
+      if (!box) return;
+      var unread = userNotifications.filter(function(n) {
+        return !n.isRead && (n.type === 'clarification_requested' || n.recipeId);
+      });
+      if (unread.length === 0) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+      box.style.display = 'block';
+      box.innerHTML =
+        '<div class="clarification-alerts-panel">' +
+          '<div class="clarification-alerts-panel__header">' +
+            '<h3><i class="fa-solid fa-bell"></i> Thông báo cần bổ sung thông tin (' + unread.length + ')</h3>' +
+          '</div>' +
+          '<div class="clarification-alerts-panel__list">' +
+            unread.map(function(n) {
+              var timeLabel = typeof formatDateTimeVN === 'function' && n.createdAt ? formatDateTimeVN(n.createdAt) : '';
+              var editLink = n.recipeId
+                ? '<a href="recipe-form.html?id=' + encodeURIComponent(n.recipeId) + '" class="btn btn-sm btn-primary"><i class="fa-solid fa-pen-to-square"></i> Chỉnh sửa &amp; Gửi lại</a>'
+                : '';
+              return '<div class="clarification-alert-item" data-notif-id="' + escapeHtml(String(n.id || '')) + '">' +
+                '<div class="clarification-alert-item__body">' +
+                  '<div class="clarification-alert-item__title">' + escapeHtml(n.title) +
+                    (timeLabel ? '<span class="clarification-alert-item__time">' + escapeHtml(timeLabel) + '</span>' : '') +
+                  '</div>' +
+                  '<p class="clarification-alert-item__msg">' + escapeHtml(n.message) + '</p>' +
+                '</div>' +
+                '<div class="clarification-alert-item__actions">' +
+                  editLink +
+                  (n.id ? '<button type="button" class="btn btn-sm btn-ghost" onclick="markClarificationRead(\'' + escapeHtml(String(n.id)) + '\')"><i class="fa-solid fa-check"></i> Đã xem</button>' : '') +
+                '</div>' +
+              '</div>';
+            }).join('') +
+          '</div>' +
+        '</div>';
+    }
+
+    function markClarificationRead(notifId) {
+      if (!notifId || typeof CookMateStorage.markNotificationRead !== 'function') return;
+      CookMateStorage.markNotificationRead(notifId).then(function() {
+        userNotifications = userNotifications.map(function(n) {
+          if (String(n.id) === String(notifId)) n.isRead = true;
+          return n;
+        });
+        renderClarificationAlerts();
+        renderMyRecipes();
+      }).catch(function(err) {
+        if (typeof CookMateUI !== 'undefined') CookMateUI.showToast((err && err.message) || 'Không thể cập nhật thông báo.', 'error');
+      });
+    }
 
     function setupTabs() {
       var tabBtns = document.querySelectorAll('.my-recipes-tab-btn');
@@ -161,7 +246,7 @@
       // Use raw list to include pending and rejected
       var allRecipes = CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true);
       var myAll = allRecipes.filter(function(r) {
-        return r.authorId === currentUser.id;
+        return String(r.authorId) === String(currentUser.id);
       });
 
       // Calculate counts
@@ -221,12 +306,17 @@
         var extraBoxHtml = '';
         var actionBtnsHtml = '';
 
+        var matchingNotif = userNotifications.find(function(n) {
+          return !n.isRead && n.recipeId && String(n.recipeId) === String(recipe.id);
+        });
+        var clarificationMsg = recipe.clarificationNote || (matchingNotif ? matchingNotif.message : '');
+
         if (status === 'pending') {
           statusBadgeHtml = '<span class="badge badge-pending text-xs" style="position: absolute; top: 12px; right: 12px;"><i class="fa-solid fa-clock"></i> Chờ duyệt</span>';
           extraBoxHtml = '<div class="alert alert-warning text-xs mt-3 mb-2" style="background:#FFFBEB; border:1px solid #FDE68A; padding:8px 12px; border-radius:8px; color:#B45309;"><i class="fa-solid fa-hourglass-half mr-1"></i> Đang chờ Quản trị viên CookMate phê duyệt.</div>';
           actionBtnsHtml =
             '<a href="../recipe-detail.html?id=' + recipe.id + '" class="btn btn-sm btn-ghost" title="Xem trước" target="_blank"><i class="fa-solid fa-eye"></i></a>' +
-            '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm btn-secondary flex-1"><i class="fa-solid fa-pen-to-square"></i> Sửa</a>' +
+            '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm ' + (clarificationMsg ? 'btn-primary' : 'btn-secondary') + ' flex-1"><i class="fa-solid fa-pen-to-square"></i> ' + (clarificationMsg ? 'Chỉnh sửa &amp; Gửi lại' : 'Sửa') + '</a>' +
             '<button class="btn btn-sm btn-danger flex-1" onclick="confirmDelete(\'' + recipe.id + '\', \'' + escapeHtml(recipeTitle).replace(/'/g, "\\'") + '\')"><i class="fa-solid fa-trash"></i> Xóa</button>';
         } else if (status === 'rejected') {
           statusBadgeHtml = '<span class="badge badge-rejected text-xs" style="position: absolute; top: 12px; right: 12px;"><i class="fa-solid fa-circle-xmark"></i> Bị từ chối</span>';
@@ -236,14 +326,23 @@
               '<p>' + escapeHtml(recipe.rejectionReason || 'Công thức chưa đáp ứng tiêu chuẩn định lượng hoặc hình ảnh của CookMate.') + '</p>' +
             '</div>';
           actionBtnsHtml =
-            '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm btn-primary flex-1"><i class="fa-solid fa-rotate-right"></i> Sửa & Gửi lại</a>' +
+            '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm btn-primary flex-1"><i class="fa-solid fa-rotate-right"></i> Chỉnh sửa &amp; Gửi lại</a>' +
             '<button class="btn btn-sm btn-danger" onclick="confirmDelete(\'' + recipe.id + '\', \'' + escapeHtml(recipeTitle).replace(/'/g, "\\'") + '\')"><i class="fa-solid fa-trash"></i></button>';
         } else {
           statusBadgeHtml = '<span class="badge badge-approved text-xs" style="position: absolute; top: 12px; right: 12px;"><i class="fa-solid fa-circle-check"></i> Đã duyệt</span>';
           actionBtnsHtml =
             '<a href="../recipe-detail.html?id=' + recipe.id + '" class="btn btn-sm btn-ghost" title="Xem trang món ăn"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>' +
-            '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm btn-secondary flex-1"><i class="fa-solid fa-pen-to-square"></i> Sửa</a>' +
+            '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm ' + (clarificationMsg ? 'btn-primary' : 'btn-secondary') + ' flex-1"><i class="fa-solid fa-pen-to-square"></i> ' + (clarificationMsg ? 'Chỉnh sửa &amp; Gửi lại' : 'Sửa') + '</a>' +
             '<button class="btn btn-sm btn-danger flex-1" onclick="confirmDelete(\'' + recipe.id + '\', \'' + escapeHtml(recipeTitle).replace(/'/g, "\\'") + '\')"><i class="fa-solid fa-trash"></i> Xóa</button>';
+        }
+
+        if (clarificationMsg) {
+          extraBoxHtml +=
+            '<div class="clarification-banner-box">' +
+              '<strong><i class="fa-solid fa-comment-dots"></i> Admin yêu cầu làm rõ thông tin:</strong>' +
+              '<p>' + escapeHtml(clarificationMsg) + '</p>' +
+              '<a href="recipe-form.html?id=' + recipe.id + '" class="clarification-banner-box__link"><i class="fa-solid fa-pen-to-square"></i> Chỉnh sửa &amp; Gửi lại ngay</a>' +
+            '</div>';
         }
 
         html +=

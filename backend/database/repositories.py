@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import math
 import re
 import hashlib
 import secrets
@@ -15,10 +16,38 @@ from typing import Any
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from backend.config import Config
 from backend.database.connection import cursor, fetch_all, fetch_one, transaction
+from backend.database import nutrition_repository as nutrition_repo
 from backend.security.validators import clean_text
+from backend.services.nutrition_service import (
+    NUTRIENT_FIELDS,
+    _to_nullable_float,
+    convert_quantity_to_base,
+    find_exact_or_alias_match,
+    format_ingredient_record,
+    infer_base_unit,
+    parse_aliases,
+    sanitize_nutrient_value,
+    sanitize_positive_quantity,
+)
 
 _SYNONYM_CACHE: dict[str, Any] = {"expires_at": 0.0, "mapping": {}}
+_SCHEMA_VERIFIED_DBS: set[str] = set()
+
+
+def ensure_schema_bootstrapped(*, force: bool = False) -> None:
+    """Ensure runtime nutrition/notification schema upgrades have been applied for the active DB."""
+    db_name = str(getattr(Config, "MYSQL_DATABASE", "") or "cookmate")
+    if not force and db_name in _SCHEMA_VERIFIED_DBS:
+        return
+    try:
+        from backend.database.schema_upgrade import ensure_runtime_schema
+
+        ensure_runtime_schema()
+        _SCHEMA_VERIFIED_DBS.add(db_name)
+    except Exception:
+        pass
 
 
 def _json_value(value: Any, fallback: Any) -> Any:
@@ -258,10 +287,11 @@ def list_categories() -> list[dict[str, Any]]:
 
 def list_ingredients() -> list[dict[str, Any]]:
     rows = fetch_all(
-        "SELECT ingredient_id AS id,ingredient_name AS name,category,unit,calories,protein,fat,carbs,fiber, "
-        "is_popular AS popular FROM ingredients ORDER BY is_popular DESC,ingredient_name"
+        "SELECT ingredient_id,ingredient_name,aliases_json,category,unit,base_unit,"
+        "calories,protein,fat,carbs,fiber,is_popular,nutrition_status,data_source,source_url "
+        "FROM ingredients ORDER BY is_popular DESC,ingredient_name"
     )
-    return rows
+    return [format_ingredient_record(row) for row in rows]
 
 
 def save_category(payload: dict[str, Any], category_id: int | None = None) -> dict[str, Any]:
@@ -309,48 +339,178 @@ def sync_categories(values: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list_categories()
 
 
+def _validate_bounded_nutrients(payload: dict[str, Any]) -> dict[str, float | None]:
+    nutrients: dict[str, float | None] = {}
+    for field in NUTRIENT_FIELDS:
+        val = sanitize_nutrient_value(payload.get(field), field, allow_none=True)
+        max_allowed = 1000.0 if field == "calories" else 100.0
+        if val is not None and val > max_allowed:
+            raise ValueError(f"Giá trị {field} không được vượt quá {int(max_allowed)}.")
+        nutrients[field] = val
+    return nutrients
+
+
 def save_ingredient(payload: dict[str, Any], ingredient_id: int | None = None) -> dict[str, Any] | None:
-    name=clean_text(payload.get("name") or payload.get("ingredient_name"),maximum=200,required=True)
-    category=clean_text(payload.get("category") or "Khác",maximum=100)
-    unit=clean_text(payload.get("unit") or "100g",maximum=30)
-    with transaction() as (_,cur):
-        values=(name,category,unit,_number(payload.get("calories")),_number(payload.get("protein")),_number(payload.get("fat")),
-                _number(payload.get("carbs")),_number(payload.get("fiber")),bool(payload.get("popular",payload.get("is_popular",False))))
+    name = clean_text(payload.get("name") or payload.get("ingredient_name"), maximum=200, required=True)
+    category = clean_text(payload.get("category") or "Khác", maximum=100) or "Khác"
+    raw_base_unit = str(payload.get("baseUnit") or payload.get("base_unit") or "").strip().lower()
+    raw_unit = str(payload.get("unit") or "").strip()
+    base_unit = raw_base_unit if raw_base_unit in ("g", "ml") else infer_base_unit(raw_unit)
+    unit = clean_text(raw_unit or f"100{base_unit}", maximum=30)
+
+    nutrients = _validate_bounded_nutrients(payload)
+    is_popular = bool(payload.get("popular", payload.get("is_popular", False)))
+    raw_status = payload.get("nutritionStatus") or payload.get("nutrition_status")
+    valid_statuses = {"pending_lookup", "lookup_failed", "pending_verification", "verified", "rejected"}
+
+    with transaction() as (_, cur):
         if ingredient_id:
-            cur.execute("UPDATE ingredients SET ingredient_name=%s,category=%s,unit=%s,calories=%s,protein=%s,fat=%s,carbs=%s,fiber=%s,is_popular=%s WHERE ingredient_id=%s",
-                        (*values,ingredient_id))
-            cur.execute("SELECT ingredient_id FROM ingredients WHERE ingredient_id=%s",(ingredient_id,))
-            if not cur.fetchone():return None
-            saved_id=ingredient_id
+            cur.execute("SELECT * FROM ingredients WHERE ingredient_id=%s FOR UPDATE", (int(ingredient_id),))
+            existing = cur.fetchone()
+            if not existing:
+                return None
+            aliases = (
+                parse_aliases(payload.get("aliases") if "aliases" in payload else payload.get("aliases_json"))
+                if ("aliases" in payload or "aliases_json" in payload)
+                else parse_aliases(existing.get("aliases_json"))
+            )
+            aliases_json = json.dumps(aliases, ensure_ascii=False) if aliases else None
+            data_source = (
+                clean_text(payload.get("dataSource") or payload.get("data_source"), maximum=255) or None
+                if ("dataSource" in payload or "data_source" in payload)
+                else existing.get("data_source")
+            )
+            source_url = (
+                clean_text(payload.get("sourceUrl") or payload.get("source_url"), maximum=1000) or None
+                if ("sourceUrl" in payload or "source_url" in payload)
+                else existing.get("source_url")
+            )
+            status = str(raw_status).strip().lower() if raw_status else str(existing.get("nutrition_status") or "verified")
+            if status not in valid_statuses:
+                status = str(existing.get("nutrition_status") or "verified")
+            cur.execute(
+                "UPDATE ingredients SET ingredient_name=%s,aliases_json=%s,category=%s,unit=%s,base_unit=%s,"
+                "calories=%s,protein=%s,fat=%s,carbs=%s,fiber=%s,is_popular=%s,"
+                "nutrition_status=%s,data_source=%s,source_url=%s WHERE ingredient_id=%s",
+                (
+                    name, aliases_json, category, unit, base_unit,
+                    nutrients["calories"], nutrients["protein"], nutrients["fat"],
+                    nutrients["carbs"], nutrients["fiber"], int(is_popular),
+                    status, data_source, source_url, int(ingredient_id),
+                ),
+            )
+            saved_id = int(ingredient_id)
         else:
-            cur.execute("INSERT INTO ingredients(ingredient_name,category,unit,calories,protein,fat,carbs,fiber,is_popular) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",values)
-            saved_id=int(cur.lastrowid)
-    return next((row for row in list_ingredients() if int(row["id"])==saved_id),None)
+            aliases = parse_aliases(payload.get("aliases") if "aliases" in payload else payload.get("aliases_json"))
+            aliases_json = json.dumps(aliases, ensure_ascii=False) if aliases else None
+            data_source = clean_text(payload.get("dataSource") or payload.get("data_source"), maximum=255) or None
+            source_url = clean_text(payload.get("sourceUrl") or payload.get("source_url"), maximum=1000) or None
+            status = str(raw_status).strip().lower() if raw_status else (
+                "verified" if nutrients["calories"] is not None else "pending_lookup"
+            )
+            if status not in valid_statuses:
+                status = "verified"
+            cur.execute(
+                "INSERT INTO ingredients(ingredient_name,aliases_json,category,unit,base_unit,"
+                "calories,protein,fat,carbs,fiber,is_popular,nutrition_status,data_source,source_url) "
+                "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (
+                    name, aliases_json, category, unit, base_unit,
+                    nutrients["calories"], nutrients["protein"], nutrients["fat"],
+                    nutrients["carbs"], nutrients["fiber"], int(is_popular),
+                    status, data_source or ("CookMate Admin" if status == "verified" else None), source_url,
+                ),
+            )
+            saved_id = int(cur.lastrowid)
+        nutrition_repo.recalculate_recipes_for_ingredient(saved_id, cur=cur)
+    return nutrition_repo.get_ingredient_by_id(saved_id)
 
 
 def delete_ingredient(ingredient_id: int) -> bool:
-    with transaction() as (_,cur):
-        cur.execute("DELETE FROM ingredients WHERE ingredient_id=%s",(ingredient_id,))
-        return cur.rowcount>0
+    try:
+        with transaction() as (_, cur):
+            cur.execute(
+                "SELECT DISTINCT recipe_id FROM recipe_ingredients WHERE ingredient_id=%s",
+                (int(ingredient_id),),
+            )
+            affected_recipe_ids = [int(r["recipe_id"]) for r in cur.fetchall()]
+            cur.execute("DELETE FROM ingredients WHERE ingredient_id=%s", (int(ingredient_id),))
+            if cur.rowcount <= 0:
+                return False
+            for rid in affected_recipe_ids:
+                nutrition_repo.recalculate_recipe_nutrition(rid, cur=cur)
+            if affected_recipe_ids:
+                nutrition_repo.invalidate_ai_search_cache_for_recipes(affected_recipe_ids, cur=cur)
+            return True
+    except Exception as exc:
+        if getattr(exc, "errno", None) == 1451:
+            return False
+        raise
 
 
 def sync_ingredients(values: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if len(values)>1000: raise ValueError("Too many ingredients in one request.")
-    with transaction() as (_,cur):
+    if len(values) > 1000:
+        raise ValueError("Too many ingredients in one request.")
+    valid_statuses = {"pending_lookup", "lookup_failed", "pending_verification", "verified", "rejected"}
+    touched_ids: list[int] = []
+    with transaction() as (_, cur):
         for value in values:
-            if not isinstance(value,dict):continue
-            name=clean_text(value.get("name") or value.get("ingredient_name"),maximum=200,required=True)
-            vals=(name,clean_text(value.get("category") or "Khác",maximum=100),clean_text(value.get("unit") or "100g",maximum=30),
-                  _number(value.get("calories")),_number(value.get("protein")),_number(value.get("fat")),_number(value.get("carbs")),
-                  _number(value.get("fiber")),bool(value.get("popular",value.get("is_popular",False))))
-            ingredient_id=value.get("id")
+            if not isinstance(value, dict):
+                continue
+            name = clean_text(value.get("name") or value.get("ingredient_name"), maximum=200, required=True)
+            category = clean_text(value.get("category") or "Khác", maximum=100) or "Khác"
+            raw_base_unit = str(value.get("baseUnit") or value.get("base_unit") or "").strip().lower()
+            raw_unit = str(value.get("unit") or "").strip()
+            base_unit = raw_base_unit if raw_base_unit in ("g", "ml") else infer_base_unit(raw_unit)
+            unit = clean_text(raw_unit or f"100{base_unit}", maximum=30)
+            nutrients = _validate_bounded_nutrients(value)
+            aliases = parse_aliases(value.get("aliases") if "aliases" in value else value.get("aliases_json"))
+            aliases_json = json.dumps(aliases, ensure_ascii=False) if aliases else None
+            raw_status = str(value.get("nutritionStatus") or value.get("nutrition_status") or "").strip().lower()
+            status = raw_status if raw_status in valid_statuses else (
+                "verified" if nutrients["calories"] is not None else "pending_lookup"
+            )
+            is_popular = int(bool(value.get("popular", value.get("is_popular", False))))
+            ingredient_id = value.get("id")
             if ingredient_id:
-                cur.execute("INSERT INTO ingredients(ingredient_id,ingredient_name,category,unit,calories,protein,fat,carbs,fiber,is_popular) "
-                            "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE ingredient_name=VALUES(ingredient_name),category=VALUES(category),unit=VALUES(unit),calories=VALUES(calories),protein=VALUES(protein),fat=VALUES(fat),carbs=VALUES(carbs),fiber=VALUES(fiber),is_popular=VALUES(is_popular)",
-                            (int(ingredient_id),*vals))
+                iid = int(ingredient_id)
+                cur.execute(
+                    "INSERT INTO ingredients(ingredient_id,ingredient_name,aliases_json,category,unit,base_unit,"
+                    "calories,protein,fat,carbs,fiber,is_popular,nutrition_status) "
+                    "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "ON DUPLICATE KEY UPDATE ingredient_name=VALUES(ingredient_name),"
+                    "aliases_json=COALESCE(VALUES(aliases_json),aliases_json),category=VALUES(category),"
+                    "unit=VALUES(unit),base_unit=VALUES(base_unit),calories=VALUES(calories),"
+                    "protein=VALUES(protein),fat=VALUES(fat),carbs=VALUES(carbs),fiber=VALUES(fiber),"
+                    "is_popular=VALUES(is_popular),nutrition_status=VALUES(nutrition_status)",
+                    (
+                        iid, name, aliases_json, category, unit, base_unit,
+                        nutrients["calories"], nutrients["protein"], nutrients["fat"],
+                        nutrients["carbs"], nutrients["fiber"], is_popular, status,
+                    ),
+                )
+                touched_ids.append(iid)
             else:
-                cur.execute("INSERT INTO ingredients(ingredient_name,category,unit,calories,protein,fat,carbs,fiber,is_popular) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                            "ON DUPLICATE KEY UPDATE category=VALUES(category),unit=VALUES(unit),calories=VALUES(calories),protein=VALUES(protein),fat=VALUES(fat),carbs=VALUES(carbs),fiber=VALUES(fiber),is_popular=VALUES(is_popular)",vals)
+                cur.execute(
+                    "INSERT INTO ingredients(ingredient_name,aliases_json,category,unit,base_unit,"
+                    "calories,protein,fat,carbs,fiber,is_popular,nutrition_status) "
+                    "VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+                    "ON DUPLICATE KEY UPDATE ingredient_id=LAST_INSERT_ID(ingredient_id),"
+                    "aliases_json=COALESCE(VALUES(aliases_json),aliases_json),"
+                    "category=VALUES(category),unit=VALUES(unit),base_unit=VALUES(base_unit),"
+                    "calories=VALUES(calories),protein=VALUES(protein),fat=VALUES(fat),"
+                    "carbs=VALUES(carbs),fiber=VALUES(fiber),is_popular=VALUES(is_popular),"
+                    "nutrition_status=VALUES(nutrition_status)",
+                    (
+                        name, aliases_json, category, unit, base_unit,
+                        nutrients["calories"], nutrients["protein"], nutrients["fat"],
+                        nutrients["carbs"], nutrients["fiber"], is_popular, status,
+                    ),
+                )
+                if cur.lastrowid:
+                    touched_ids.append(int(cur.lastrowid))
+        for iid in dict.fromkeys(touched_ids):
+            nutrition_repo.recalculate_recipes_for_ingredient(iid, cur=cur)
     return list_ingredients()
 
 
@@ -394,9 +554,14 @@ def _hydrate_recipes_batch(
     seen_ing_keys: dict[int, set[Any]] = {rid: set() for rid in recipe_ids}
     for item in fetch_all(
         "SELECT ri.recipe_id,ri.ingredient_id AS ingredientId,ri.ingredient_name AS name,"
-        "ri.amount,ri.unit,ri.note,ri.sort_order AS sortOrder,di.is_required AS isRequired "
+        "ri.amount,ri.quantity,ri.unit,ri.unit_status AS unitStatus,ri.note,ri.sort_order AS sortOrder,"
+        "di.is_required AS isRequired,"
+        "i.nutrition_status AS ingNutritionStatus,i.base_unit AS ingBaseUnit,i.unit AS ingUnit,"
+        "i.calories AS ingCalories,i.protein AS ingProtein,i.fat AS ingFat,i.carbs AS ingCarbs,i.fiber AS ingFiber,"
+        "i.data_source AS ingDataSource,i.source_url AS ingSourceUrl "
         "FROM recipe_ingredients ri "
         "JOIN recipes r ON r.recipe_id=ri.recipe_id "
+        "LEFT JOIN ingredients i ON i.ingredient_id=ri.ingredient_id "
         "LEFT JOIN dish_ingredients di ON di.dish_id=r.dish_id AND di.ingredient_id=ri.ingredient_id "
         f"WHERE ri.recipe_id IN ({placeholders}) ORDER BY ri.sort_order,ri.id",
         id_tuple,
@@ -404,13 +569,40 @@ def _hydrate_recipes_batch(
         rid = int(item.pop("recipe_id"))
         if item.get("isRequired") is not None:
             item["isRequired"] = bool(item["isRequired"])
+        iid = item.get("ingredientId")
+        item["ingredientId"] = int(iid) if iid is not None else None
+        item["quantity"] = _to_nullable_float(item.get("quantity"))
+        ing_status = item.pop("ingNutritionStatus", None)
+        ing_base_unit = item.pop("ingBaseUnit", None)
+        ing_unit = item.pop("ingUnit", None)
+        base_u = str(ing_base_unit or (infer_base_unit(ing_unit) if ing_unit else infer_base_unit(item.get("unit"))))
+        item["baseUnit"] = base_u
+        item["nutritionStatus"] = str(ing_status or ("unlinked" if item["ingredientId"] is None else "verified"))
+        if not item.get("unitStatus"):
+            item["unitStatus"] = convert_quantity_to_base(
+                item["quantity"] if item["quantity"] is not None else item.get("amount"),
+                item.get("unit"),
+                base_unit=base_u,
+            )["unitStatus"]
+        item["per100"] = {
+            "calories": _to_nullable_float(item.pop("ingCalories", None)),
+            "protein": _to_nullable_float(item.pop("ingProtein", None)),
+            "fat": _to_nullable_float(item.pop("ingFat", None)),
+            "carbs": _to_nullable_float(item.pop("ingCarbs", None)),
+            "fiber": _to_nullable_float(item.pop("ingFiber", None)),
+        }
+        item["dataSource"] = item.pop("ingDataSource", None)
+        item["sourceUrl"] = item.pop("ingSourceUrl", None)
         ing_map.setdefault(rid, []).append(item)
         if item.get("ingredientId"):
             seen_ing_keys.setdefault(rid, set()).add(int(item["ingredientId"]))
         seen_ing_keys.setdefault(rid, set()).add(str(item.get("name") or "").strip().lower())
 
     for ditem in fetch_all(
-        "SELECT r.recipe_id,di.ingredient_id AS ingredientId,i.ingredient_name AS name,i.unit,di.is_required AS isRequired "
+        "SELECT r.recipe_id,di.ingredient_id AS ingredientId,i.ingredient_name AS name,i.unit,"
+        "i.base_unit AS ingBaseUnit,i.nutrition_status AS ingNutritionStatus,"
+        "i.calories AS ingCalories,i.protein AS ingProtein,i.fat AS ingFat,i.carbs AS ingCarbs,i.fiber AS ingFiber,"
+        "di.is_required AS isRequired "
         "FROM recipes r JOIN dish_ingredients di ON di.dish_id=r.dish_id "
         "JOIN ingredients i ON i.ingredient_id=di.ingredient_id "
         f"WHERE r.recipe_id IN ({placeholders})",
@@ -429,11 +621,23 @@ def _hydrate_recipes_batch(
                     ):
                         existing_ing["isRequired"] = bool(ditem["isRequired"])
             continue
+        base_u = str(ditem.get("ingBaseUnit") or infer_base_unit(ditem.get("unit")))
         ing_map.setdefault(rid, []).append({
-            "ingredientId": iid,
+            "ingredientId": int(iid) if iid is not None else None,
             "name": dname,
             "amount": "",
-            "unit": ditem.get("unit") or "g",
+            "quantity": None,
+            "unit": ditem.get("unit") or base_u,
+            "unitStatus": "missing",
+            "baseUnit": base_u,
+            "nutritionStatus": str(ditem.get("ingNutritionStatus") or "verified"),
+            "per100": {
+                "calories": _to_nullable_float(ditem.get("ingCalories")),
+                "protein": _to_nullable_float(ditem.get("ingProtein")),
+                "fat": _to_nullable_float(ditem.get("ingFat")),
+                "carbs": _to_nullable_float(ditem.get("ingCarbs")),
+                "fiber": _to_nullable_float(ditem.get("ingFiber")),
+            },
             "note": "",
             "isRequired": bool(ditem["isRequired"]) if ditem.get("isRequired") is not None else None,
         })
@@ -476,12 +680,13 @@ def _hydrate_recipes_batch(
     for row in rows:
         recipe_id = int(row["recipe_id"])
         status = str(row.get("status") or "PENDING").lower()
+        cal_val = int(round(float(row["calories"]))) if row.get("calories") is not None else None
         nutrition = {
-            "calories": row.get("calories") or 0,
-            "protein": float(row.get("protein") or 0),
-            "carbs": float(row.get("carbs") or 0),
-            "fat": float(row.get("fat") or 0),
-            "fiber": float(row.get("fiber") or 0),
+            "calories": cal_val,
+            "protein": _to_nullable_float(row.get("protein")),
+            "carbs": _to_nullable_float(row.get("carbs")),
+            "fat": _to_nullable_float(row.get("fat")),
+            "fiber": _to_nullable_float(row.get("fiber")),
         }
         dish_obj = (
             {
@@ -525,8 +730,21 @@ def _hydrate_recipes_batch(
             "totalTime": int(row.get("prep_time") or 0) + int(row.get("cook_time") or 0),
             "servings": int(row.get("servings") or 1),
             "difficulty": row.get("difficulty") or "Dễ",
-            "calories": int(row.get("calories") or 0),
+            "calories": cal_val,
             "nutrition": nutrition,
+            "nutritionStatus": str(row.get("nutrition_status") or ("complete" if cal_val is not None else "missing")),
+            "nutritionMissing": _json_value(
+                row.get("nutrition_missing_json"),
+                {
+                    "missingFields": [],
+                    "unverifiedIngredients": [],
+                    "unsupportedUnits": [],
+                    "unlinkedIngredients": [],
+                    "failedIngredients": [],
+                    "partialPerServing": {},
+                },
+            ),
+            "nutritionCalculatedAt": _format_utc_iso(row.get("nutrition_calculated_at")),
             "rating": float(row.get("rating") or 0),
             "reviewCount": int(row.get("review_count") or 0),
             "views": int(row.get("views") or 0),
@@ -545,6 +763,8 @@ def _hydrate_recipes_batch(
             "updated_at": _format_utc_iso(row.get("updated_at")),
             "status": status,
             "rejectionReason": row.get("rejection_reason") or "",
+            "clarificationNote": row.get("clarification_note") or "",
+            "clarificationRequestedAt": _format_utc_iso(row.get("clarification_requested_at")),
             "sourceType": src_type,
             "ingredients": ing_map.get(recipe_id, []),
             "steps": step_map.get(recipe_id, []),
@@ -1075,13 +1295,13 @@ def _hydrate_chatbot_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         )
         prep_t = int(row.get("prep_time") or 0)
         cook_t = int(row.get("cook_time") or 0)
-        cal_val = int(row.get("calories") or 0)
+        cal_val = int(round(float(row["calories"]))) if row.get("calories") is not None else None
         nutrition = {
             "calories": cal_val,
-            "protein": float(row.get("protein") or 0),
-            "carbs": float(row.get("carbs") or 0),
-            "fat": float(row.get("fat") or 0),
-            "fiber": float(row.get("fiber") or 0),
+            "protein": _to_nullable_float(row.get("protein")),
+            "carbs": _to_nullable_float(row.get("carbs")),
+            "fat": _to_nullable_float(row.get("fat")),
+            "fiber": _to_nullable_float(row.get("fiber")),
         }
         results.append({
             "id": recipe_id,
@@ -1098,7 +1318,7 @@ def _hydrate_chatbot_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "rating": float(row.get("rating") or 0),
             "ingredients": ingredients,
             "steps": steps,
-            "nutrition": nutrition if any(float(value or 0) > 0 for value in nutrition.values()) else None,
+            "nutrition": nutrition if any(value is not None and float(value) > 0 for value in nutrition.values()) else None,
             "matched_ingredients": int(row.get("matched_ingredients") or 0),
             "total_ingredients": int(row.get("total_ingredients") or len(ingredients)),
             "status": "APPROVED",
@@ -1345,7 +1565,126 @@ def get_admin_recipe_review(recipe_id: int) -> dict[str, Any] | None:
     }
 
 
+def _create_or_get_ingredient_with_retry(payload: dict[str, Any]) -> dict[str, Any]:
+    for attempt in range(3):
+        try:
+            return nutrition_repo.create_or_get_ingredient_safe(payload)
+        except Exception as exc:
+            if getattr(exc, "errno", None) not in (1213, 1205) or attempt == 2:
+                raise
+            time.sleep(0.01 * (attempt + 1) + secrets.randbelow(10) * 0.001)
+    raise RuntimeError("Failed to create or fetch ingredient.")
+
+
+def _preresolve_recipe_ingredients(ingredients: list[Any]) -> list[dict[str, Any]]:
+    """Resolve or pre-create recipe ingredients outside the recipe write transaction to avoid InnoDB deadlocks."""
+    db_ingredients, db_synonyms = nutrition_repo._load_all_ingredients_and_synonyms()
+    by_id: dict[int, dict[str, Any]] = {int(r["ingredient_id"]): r for r in db_ingredients}
+    resolved_rows: list[dict[str, Any]] = []
+
+    for idx, item in enumerate(ingredients):
+        if not isinstance(item, dict):
+            continue
+        name = clean_text(item.get("name") or item.get("ingredient_name"), maximum=200, required=True)
+        raw_unit = clean_text(item.get("unit"), maximum=40)
+        raw_amount = item.get("amount")
+        raw_qty = item.get("quantity") if item.get("quantity") is not None else raw_amount
+        qty = sanitize_positive_quantity(raw_qty)
+
+        if isinstance(raw_amount, float) and not math.isfinite(raw_amount):
+            amount_str = ""
+        elif raw_amount is None:
+            amount_str = ""
+        else:
+            raw_amt_text = str(raw_amount).strip()
+            amount_str = "" if raw_amt_text.lower() in ("nan", "inf", "-inf", "+inf") else raw_amt_text[:80]
+
+        raw_iid = item.get("ingredientId") if "ingredientId" in item else item.get("ingredient_id")
+        ingredient_id: int | None = None
+        ing_base_unit: str | None = None
+        if raw_iid is not None and str(raw_iid).strip() != "":
+            try:
+                cand_id = int(raw_iid)
+                if cand_id > 0 and cand_id in by_id:
+                    ingredient_id = cand_id
+                    ing_base_unit = str(by_id[cand_id].get("base_unit") or infer_base_unit(by_id[cand_id].get("unit")))
+            except (TypeError, ValueError):
+                ingredient_id = None
+
+        if ingredient_id is None:
+            matched = find_exact_or_alias_match(name, db_ingredients, synonyms=db_synonyms)
+            if matched:
+                ingredient_id = int(matched["id"])
+                ing_base_unit = matched.get("baseUnit")
+            else:
+                inferred_bu = infer_base_unit(raw_unit)
+                created_ing = _create_or_get_ingredient_with_retry({
+                    "name": name,
+                    "baseUnit": inferred_bu,
+                    "unit": f"100{inferred_bu}",
+                    "nutritionStatus": "pending_lookup",
+                })
+                ingredient_id = int(created_ing["id"])
+                ing_base_unit = created_ing.get("baseUnit") or inferred_bu
+                if ingredient_id not in by_id:
+                    synth_row = {
+                        "ingredient_id": ingredient_id,
+                        "ingredient_name": created_ing["name"],
+                        "aliases_json": json.dumps(created_ing.get("aliases") or [], ensure_ascii=False),
+                        "category": created_ing.get("category") or "Khác",
+                        "unit": created_ing.get("unit") or f"100{inferred_bu}",
+                        "base_unit": ing_base_unit,
+                        "calories": created_ing.get("calories"),
+                        "protein": created_ing.get("protein"),
+                        "fat": created_ing.get("fat"),
+                        "carbs": created_ing.get("carbs"),
+                        "fiber": created_ing.get("fiber"),
+                        "is_popular": 0,
+                        "nutrition_status": created_ing.get("nutritionStatus") or "pending_lookup",
+                    }
+                    by_id[ingredient_id] = synth_row
+                    db_ingredients.append(synth_row)
+
+        conv = convert_quantity_to_base(
+            qty if qty is not None else raw_amount,
+            raw_unit,
+            base_unit=ing_base_unit,
+        )
+        resolved_rows.append({
+            "ingredient_id": ingredient_id,
+            "name": name,
+            "amount_str": amount_str,
+            "quantity": conv["quantity"],
+            "unit": raw_unit,
+            "unit_status": conv["unitStatus"],
+            "sort_order": idx,
+            "note": clean_text(item.get("note"), maximum=500),
+        })
+    return resolved_rows
+
+
+def _insert_resolved_recipe_ingredients(cur: Any, recipe_id: int, resolved_rows: list[dict[str, Any]]) -> None:
+    for row in resolved_rows:
+        cur.execute(
+            "INSERT INTO recipe_ingredients("
+            "recipe_id,ingredient_id,ingredient_name,amount,quantity,unit,unit_status,sort_order,note"
+            ") VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+            (
+                recipe_id,
+                row["ingredient_id"],
+                row["name"],
+                row["amount_str"],
+                row["quantity"],
+                row["unit"],
+                row["unit_status"],
+                row["sort_order"],
+                row["note"],
+            ),
+        )
+
+
 def create_recipe(payload: dict[str, Any], user_id: int, *, admin: bool = False) -> dict[str, Any]:
+    ensure_schema_bootstrapped()
     title = clean_text(payload.get("title"), maximum=255, required=True)
     description = clean_text(payload.get("description"), maximum=5000)
     image_url = validate_recipe_image_url(
@@ -1359,64 +1698,65 @@ def create_recipe(payload: dict[str, Any], user_id: int, *, admin: bool = False)
     if not isinstance(ingredients, list) or not ingredients or not isinstance(steps, list) or not steps:
         raise ValueError("Công thức cần có nguyên liệu và ít nhất một bước nấu.")
     base_slug = re.sub(r"[^a-z0-9]+", "-", _slug_text(title)).strip("-")[:185] or "cong-thuc"
-    nutrition = payload.get("nutrition") or {}
     category_id = payload.get("categoryId") or payload.get("category_id") or None
     source_type = "DB" if admin else "USER"
     status = "APPROVED" if admin else "PENDING"
     reviewed_by = user_id if admin else None
     is_featured = int(bool(payload.get("isFeatured", payload.get("is_featured", False)))) if admin else 0
     is_new = 1 if admin else 0
-    with transaction() as (_, cur):
-        slug = _unique_recipe_slug(cur, base_slug)
-        cur.execute(
-            "INSERT INTO recipes(dish_id,category_id,title,slug,description,image_url,servings,prep_time,cook_time,"
-            "difficulty,occasion,calories,protein,carbs,fat,fiber,is_featured,is_new,source_type,created_by,status,reviewed_by,"
-            "rejection_reason,tags_json,created_at,updated_at) "
-            "VALUES(NULL,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,%s,UTC_TIMESTAMP(),UTC_TIMESTAMP())",
-            (category_id, title, slug, description, image_url,
-             servings, prep, cook, clean_text(payload.get("difficulty") or "Dễ", maximum=50),
-             clean_text(payload.get("occasion") or "", maximum=100) or None,
-             round(_number(nutrition.get("calories", payload.get("calories", 0)))),
-             _number(nutrition.get("protein", payload.get("protein", 0))),
-             _number(nutrition.get("carbs", payload.get("carbs", 0))),
-             _number(nutrition.get("fat", payload.get("fat", 0))),
-             _number(nutrition.get("fiber", payload.get("fiber", 0))),
-             is_featured, is_new, source_type, user_id, status, reviewed_by,
-             json.dumps(payload.get("tags") or [], ensure_ascii=False)),
-        )
-        recipe_id = int(cur.lastrowid)
-        for idx, item in enumerate(ingredients):
-            if not isinstance(item, dict):
-                continue
-            name = clean_text(item.get("name") or item.get("ingredient_name"), maximum=200, required=True)
-            ingredient_id = item.get("ingredientId") or item.get("ingredient_id") or None
-            cur.execute(
-                "INSERT INTO recipe_ingredients(recipe_id,ingredient_id,ingredient_name,amount,unit,sort_order,note) "
-                "VALUES(%s,%s,%s,%s,%s,%s,%s)",
-                (recipe_id, ingredient_id, name, str(item.get("amount") or ""), clean_text(item.get("unit"), maximum=40), idx,
-                 clean_text(item.get("note"), maximum=500)),
-            )
-        for idx, step in enumerate(steps, 1):
-            if isinstance(step, str):
-                instruction, title_step, tip = step, f"Bước {idx}", ""
-            else:
-                instruction = step.get("description") or step.get("instruction") or ""
-                title_step = step.get("title") or f"Bước {idx}"
-                tip = step.get("tip") or step.get("tip_note") or ""
-            instruction = clean_text(instruction, maximum=5000, required=True)
-            cur.execute(
-                "INSERT INTO recipe_steps(recipe_id,step_order,title,instruction,duration_mins,tip_note,image_url) "
-                "VALUES(%s,%s,%s,%s,%s,%s,%s)",
-                (recipe_id, idx, clean_text(title_step, maximum=200), instruction,
-                 _bounded_int(step.get("time", 5) if isinstance(step, dict) else 5, 0, 1440, "step time"),
-                 clean_text(tip, maximum=500), clean_text(step.get("image") if isinstance(step, dict) else "", maximum=500)),
-            )
-        if admin:
-            _recount_categories(cur)
+
+    resolved_ingredients = _preresolve_recipe_ingredients(ingredients)
+    if not resolved_ingredients:
+        raise ValueError("Công thức cần có nguyên liệu và ít nhất một bước nấu.")
+
+    recipe_id: int | None = None
+    for attempt in range(3):
+        try:
+            with transaction() as (_, cur):
+                slug = _unique_recipe_slug(cur, base_slug)
+                cur.execute(
+                    "INSERT INTO recipes(dish_id,category_id,title,slug,description,image_url,servings,prep_time,cook_time,"
+                    "difficulty,occasion,calories,protein,carbs,fat,fiber,nutrition_status,"
+                    "is_featured,is_new,source_type,created_by,status,reviewed_by,"
+                    "rejection_reason,tags_json,created_at,updated_at) "
+                    "VALUES(NULL,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NULL,NULL,NULL,NULL,NULL,'missing',%s,%s,%s,%s,%s,%s,NULL,%s,UTC_TIMESTAMP(),UTC_TIMESTAMP())",
+                    (category_id, title, slug, description, image_url,
+                     servings, prep, cook, clean_text(payload.get("difficulty") or "Dễ", maximum=50),
+                     clean_text(payload.get("occasion") or "", maximum=100) or None,
+                     is_featured, is_new, source_type, user_id, status, reviewed_by,
+                     json.dumps(payload.get("tags") or [], ensure_ascii=False)),
+                )
+                recipe_id = int(cur.lastrowid)
+                _insert_resolved_recipe_ingredients(cur, recipe_id, resolved_ingredients)
+                for idx, step in enumerate(steps, 1):
+                    if isinstance(step, str):
+                        instruction, title_step, tip = step, f"Bước {idx}", ""
+                    else:
+                        instruction = step.get("description") or step.get("instruction") or ""
+                        title_step = step.get("title") or f"Bước {idx}"
+                        tip = step.get("tip") or step.get("tip_note") or ""
+                    instruction = clean_text(instruction, maximum=5000, required=True)
+                    cur.execute(
+                        "INSERT INTO recipe_steps(recipe_id,step_order,title,instruction,duration_mins,tip_note,image_url) "
+                        "VALUES(%s,%s,%s,%s,%s,%s,%s)",
+                        (recipe_id, idx, clean_text(title_step, maximum=200), instruction,
+                         _bounded_int(step.get("time", 5) if isinstance(step, dict) else 5, 0, 1440, "step time"),
+                         clean_text(tip, maximum=500), clean_text(step.get("image") if isinstance(step, dict) else "", maximum=500)),
+                    )
+                nutrition_repo.recalculate_recipe_nutrition(recipe_id, cur=cur)
+                if admin:
+                    _recount_categories(cur)
+            break
+        except Exception as exc:
+            if getattr(exc, "errno", None) not in (1213, 1205) or attempt == 2:
+                raise
+            time.sleep(0.01 * (attempt + 1) + secrets.randbelow(10) * 0.001)
+    assert recipe_id is not None
     return get_recipe(recipe_id, include_private=True)
 
 
 def update_recipe(recipe_id: int, user_id: int, payload: dict[str, Any], *, admin: bool = False) -> dict[str, Any] | None:
+    ensure_schema_bootstrapped()
     title = clean_text(payload.get("title"), maximum=255, required=True)
     description = clean_text(payload.get("description"), maximum=5000)
     image_url = validate_recipe_image_url(
@@ -1430,63 +1770,66 @@ def update_recipe(recipe_id: int, user_id: int, payload: dict[str, Any], *, admi
     if not isinstance(ingredients, list) or not ingredients or not isinstance(steps, list) or not steps:
         raise ValueError("Công thức cần có nguyên liệu và ít nhất một bước nấu.")
     base_slug = re.sub(r"[^a-z0-9]+", "-", _slug_text(title)).strip("-")[:185] or "cong-thuc"
-    nutrition = payload.get("nutrition") or {}
     category_id = payload.get("categoryId") or payload.get("category_id") or None
     source_type = "DB" if admin else "USER"
     status = "APPROVED" if admin else "PENDING"
     reviewed_by = user_id if admin else None
-    with transaction() as (_, cur):
-        slug = _unique_recipe_slug(cur, base_slug, exclude_recipe_id=recipe_id)
-        owner_clause = "" if admin else " AND created_by=%s"
-        params: tuple[Any, ...] = (
-            category_id, title, slug, description, image_url,
-            servings, prep, cook, clean_text(payload.get("difficulty") or "Dễ", maximum=50),
-            clean_text(payload.get("occasion") or "", maximum=100) or None,
-            round(_number(nutrition.get("calories", payload.get("calories", 0)))),
-            _number(nutrition.get("protein", payload.get("protein", 0))),
-            _number(nutrition.get("carbs", payload.get("carbs", 0))),
-            _number(nutrition.get("fat", payload.get("fat", 0))),
-            _number(nutrition.get("fiber", payload.get("fiber", 0))),
-            json.dumps(payload.get("tags") or [], ensure_ascii=False),
-            source_type, status, reviewed_by, recipe_id,
-        )
-        if not admin:
-            params += (user_id,)
-        cur.execute(
-            "UPDATE recipes SET category_id=%s,title=%s,slug=%s,description=%s,image_url=%s,servings=%s,prep_time=%s,"
-            "cook_time=%s,difficulty=%s,occasion=%s,calories=%s,protein=%s,carbs=%s,fat=%s,fiber=%s,tags_json=%s,"
-            "source_type=%s,status=%s,reviewed_by=%s,rejection_reason=NULL,updated_at=UTC_TIMESTAMP() "
-            "WHERE recipe_id=%s" + owner_clause,
-            params,
-        )
-        cur.execute("SELECT recipe_id FROM recipes WHERE recipe_id=%s" + ("" if admin else " AND created_by=%s"),
-                    (recipe_id,) if admin else (recipe_id, user_id))
-        if not cur.fetchone():
-            return None
-        cur.execute("DELETE FROM recipe_ingredients WHERE recipe_id=%s", (recipe_id,))
-        cur.execute("DELETE FROM recipe_steps WHERE recipe_id=%s", (recipe_id,))
-        for idx, item in enumerate(ingredients):
-            if not isinstance(item, dict):
-                continue
-            name = clean_text(item.get("name") or item.get("ingredient_name"), maximum=200, required=True)
-            ingredient_id = item.get("ingredientId") or item.get("ingredient_id") or None
-            cur.execute("INSERT INTO recipe_ingredients(recipe_id,ingredient_id,ingredient_name,amount,unit,sort_order,note) "
-                        "VALUES(%s,%s,%s,%s,%s,%s,%s)",
-                        (recipe_id, ingredient_id, name, str(item.get("amount") or ""), clean_text(item.get("unit"), maximum=40), idx,
-                         clean_text(item.get("note"), maximum=500)))
-        for idx, step in enumerate(steps, 1):
-            if isinstance(step, str):
-                instruction, title_step, tip = step, f"Bước {idx}", ""
-            else:
-                instruction = step.get("description") or step.get("instruction") or ""
-                title_step = step.get("title") or f"Bước {idx}"
-                tip = step.get("tip") or step.get("tip_note") or ""
-            cur.execute("INSERT INTO recipe_steps(recipe_id,step_order,title,instruction,duration_mins,tip_note,image_url) "
-                        "VALUES(%s,%s,%s,%s,%s,%s,%s)",
-                        (recipe_id, idx, clean_text(title_step, maximum=200), clean_text(instruction, maximum=5000, required=True),
-                         _bounded_int(step.get("time", 5) if isinstance(step, dict) else 5, 0, 1440, "step time"),
-                         clean_text(tip, maximum=500), clean_text(step.get("image") if isinstance(step, dict) else "", maximum=500)))
-        _recount_categories(cur)
+
+    resolved_ingredients = _preresolve_recipe_ingredients(ingredients)
+    if not resolved_ingredients:
+        raise ValueError("Công thức cần có nguyên liệu và ít nhất một bước nấu.")
+
+    for attempt in range(3):
+        try:
+            with transaction() as (_, cur):
+                slug = _unique_recipe_slug(cur, base_slug, exclude_recipe_id=recipe_id)
+                owner_clause = "" if admin else " AND created_by=%s"
+                params: tuple[Any, ...] = (
+                    category_id, title, slug, description, image_url,
+                    servings, prep, cook, clean_text(payload.get("difficulty") or "Dễ", maximum=50),
+                    clean_text(payload.get("occasion") or "", maximum=100) or None,
+                    json.dumps(payload.get("tags") or [], ensure_ascii=False),
+                    source_type, status, reviewed_by, recipe_id,
+                )
+                if not admin:
+                    params += (user_id,)
+                cur.execute(
+                    "UPDATE recipes SET category_id=%s,title=%s,slug=%s,description=%s,image_url=%s,servings=%s,prep_time=%s,"
+                    "cook_time=%s,difficulty=%s,occasion=%s,tags_json=%s,"
+                    "source_type=%s,status=%s,reviewed_by=%s,rejection_reason=NULL,"
+                    "clarification_note=NULL,clarification_requested_at=NULL,clarification_requested_by=NULL,"
+                    "updated_at=UTC_TIMESTAMP() "
+                    "WHERE recipe_id=%s" + owner_clause,
+                    params,
+                )
+                cur.execute("SELECT recipe_id FROM recipes WHERE recipe_id=%s" + ("" if admin else " AND created_by=%s"),
+                            (recipe_id,) if admin else (recipe_id, user_id))
+                if not cur.fetchone():
+                    return None
+                cur.execute("DELETE FROM recipe_ingredients WHERE recipe_id=%s", (recipe_id,))
+                cur.execute("DELETE FROM recipe_steps WHERE recipe_id=%s", (recipe_id,))
+                _insert_resolved_recipe_ingredients(cur, recipe_id, resolved_ingredients)
+                for idx, step in enumerate(steps, 1):
+                    if isinstance(step, str):
+                        instruction, title_step, tip = step, f"Bước {idx}", ""
+                    else:
+                        instruction = step.get("description") or step.get("instruction") or ""
+                        title_step = step.get("title") or f"Bước {idx}"
+                        tip = step.get("tip") or step.get("tip_note") or ""
+                    cur.execute("INSERT INTO recipe_steps(recipe_id,step_order,title,instruction,duration_mins,tip_note,image_url) "
+                                "VALUES(%s,%s,%s,%s,%s,%s,%s)",
+                                (recipe_id, idx, clean_text(title_step, maximum=200), clean_text(instruction, maximum=5000, required=True),
+                                 _bounded_int(step.get("time", 5) if isinstance(step, dict) else 5, 0, 1440, "step time"),
+                                 clean_text(tip, maximum=500), clean_text(step.get("image") if isinstance(step, dict) else "", maximum=500)))
+                nutrition_repo.recalculate_recipe_nutrition(recipe_id, cur=cur)
+                nutrition_repo.mark_recipe_clarifications_read(recipe_id, cur=cur)
+                nutrition_repo.invalidate_ai_search_cache_for_recipes([recipe_id], cur=cur)
+                _recount_categories(cur)
+            break
+        except Exception as exc:
+            if getattr(exc, "errno", None) not in (1213, 1205) or attempt == 2:
+                raise
+            time.sleep(0.01 * (attempt + 1) + secrets.randbelow(10) * 0.001)
     return get_recipe(recipe_id, include_private=True)
 
 
@@ -1536,6 +1879,9 @@ def moderate_recipe(recipe_id: int, admin_id: int, status: str, reason: str = ""
         )
         if cur.rowcount == 0:
             return None
+        if status == "APPROVED":
+            nutrition_repo.recalculate_recipe_nutrition(recipe_id, cur=cur)
+            nutrition_repo.invalidate_ai_search_cache_for_recipes([recipe_id], cur=cur)
         _recount_categories(cur)
     return get_recipe(recipe_id, include_private=True)
 
@@ -1563,8 +1909,19 @@ def scale_recipe(recipe_id: int, servings: int) -> dict[str, Any] | None:
             new_amount = round(float(match.group(1).replace(",", "."))*ratio, 2)
             amount = (str(int(new_amount)) if new_amount.is_integer() else str(new_amount).rstrip("0").rstrip(".")) + match.group(2)
         scaled.append({**item,"amount":amount})
-    ratio_nutrition = {key: round(float(value or 0)*ratio,1) for key,value in recipe["nutrition"].items()}
-    return {"recipeId":recipe_id,"originalServings":original,"targetServings":servings,"ingredients":scaled,"nutrition":ratio_nutrition}
+    ratio_nutrition = {
+        key: (round(float(value) * ratio, 1) if value is not None else None)
+        for key, value in recipe["nutrition"].items()
+    }
+    return {
+        "recipeId": recipe_id,
+        "originalServings": original,
+        "targetServings": servings,
+        "ingredients": scaled,
+        "nutrition": ratio_nutrition,
+        "nutritionStatus": recipe.get("nutritionStatus") or "complete",
+        "nutritionMissing": recipe.get("nutritionMissing"),
+    }
 
 
 _MATCH_PANTRY_STAPLES_ASCII = {
@@ -1924,6 +2281,7 @@ def get_statistics() -> dict[str, Any]:
 
 
 def get_bootstrap_payload(user_id: int | None = None) -> dict[str, Any]:
+    ensure_schema_bootstrapped()
     payload = {
         "recipes": list_recipes({"limit": 500, "include_details": False}),
         "categories": list_categories(),

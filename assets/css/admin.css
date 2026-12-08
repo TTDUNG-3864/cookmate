@@ -1156,4 +1156,485 @@
   border-color: var(--error, #DC2626) !important;
 }
 
+/* ============================================
+   ADMIN INGREDIENT NUTRITION MANAGEMENT
+   ============================================ */
+.admin-layout,
+.admin-main,
+.admin-content {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.admin-ing-tabs-wrap {
+  background-color: var(--bg-white, #FFFFFF);
+  border: 1px solid var(--border-light, #F5F5F4);
+  border-radius: var(--radius-lg, 16px);
+  padding: 4px 12px 0;
+  overflow: hidden;
+}
+
+.admin-ing-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.admin-ing-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.admin-ing-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.admin-ing-toolbar__search {
+  flex: 1 1 280px;
+  max-width: 440px;
+  min-width: 0;
+}
+
+.admin-ing-toolbar__filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+/* Status Badges */
+.nutrition-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--radius-full, 9999px);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.nutrition-status-badge--verified {
+  background-color: var(--success-light, #DCFCE7);
+  color: #15803D;
+}
+
+.nutrition-status-badge--pending-verification {
+  background-color: var(--warning-light, #FEF3C7);
+  color: #B45309;
+}
+
+.nutrition-status-badge--lookup-failed,
+.nutrition-status-badge--rejected {
+  background-color: var(--error-light, #FEE2E2);
+  color: #B91C1C;
+}
+
+.nutrition-status-badge--pending-lookup {
+  background-color: var(--info-light, #DBEAFE);
+  color: #1D4ED8;
+}
+
+/* Ingredient Table Details */
+.admin-ing-table {
+  min-width: 980px;
+}
+
+.nutrition-missing-val {
+  color: var(--text-light, #A8A29E);
+  font-style: italic;
+  font-size: 0.78rem;
+}
+
+.nutrition-num {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ing-aliases-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.ing-alias-chip {
+  display: inline-block;
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 6px;
+  background-color: #FFF7ED;
+  border: 1px solid #FED7AA;
+  color: #9A3412;
+}
+
+.ing-source-cell {
+  max-width: 210px;
+}
+
+.ing-source-link {
+  color: var(--primary, #E85D2A);
+  margin-left: 4px;
+  font-size: 0.78rem;
+}
+
+.ing-source-link:hover {
+  color: var(--primary-dark, #C74E22);
+}
+
+.ing-error-hint {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--error, #DC2626);
+  line-height: 1.35;
+}
+
+.ing-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+
+/* Add / Edit Modal Macros Grid */
+.admin-ing-macros-hint {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background-color: #FFF7ED;
+  border: 1px solid #FED7AA;
+  color: #9A3412;
+}
+
+.admin-ing-form-macros {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* Inspect Detail Modal */
+.ing-detail-section__title {
+  font-size: 0.92rem;
+  font-weight: 800;
+  color: var(--text, #292524);
+  margin: 0 0 10px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ing-detail-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.ing-detail-quick-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ing-detail-macros {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ing-detail-macro-box {
+  padding: 10px 8px;
+  border-radius: 10px;
+  background-color: #FFF7ED;
+  border: 1px solid #FED7AA;
+  text-align: center;
+}
+
+.ing-detail-macro-box.is-missing {
+  background-color: #FAFAFA;
+  border-color: var(--border, #E7E5E4);
+}
+
+.ing-detail-macro-box__val {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--primary-dark, #C74E22);
+}
+
+.ing-detail-macro-box.is-missing .ing-detail-macro-box__val {
+  color: var(--text-light, #A8A29E);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.ing-detail-macro-box__lbl {
+  display: block;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary, #78716C);
+  margin-top: 2px;
+}
+
+.ing-detail-meta {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background-color: #FFF9F2;
+  border: 1px solid #F5EFE6;
+}
+
+.ing-using-recipes-table,
+.ing-lookup-log-table {
+  min-width: 620px;
+  font-size: 0.8rem;
+}
+
+/* Admin Alert Banners */
+.admin-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  border: 1px solid transparent;
+}
+
+.admin-alert i {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.admin-alert--error {
+  background-color: #FEF2F2;
+  border-color: #FECACA;
+  color: #991B1B;
+}
+
+.admin-alert--warning {
+  background-color: #FFFBEB;
+  border-color: #FDE68A;
+  color: #92400E;
+}
+
+.admin-alert--info {
+  background-color: #EFF6FF;
+  border-color: #BFDBFE;
+  color: #1E40AF;
+}
+
+.admin-alert--success {
+  background-color: #F0FDF4;
+  border-color: #BBF7D0;
+  color: #166534;
+}
+
+.quick-reason-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Review Recipe Enhancements */
+.review-general-grid {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+.review-general-grid__img {
+  width: 100%;
+  height: 190px;
+  border-radius: 14px;
+  object-fit: cover;
+  border: 1px solid var(--border, #E7E5E4);
+}
+
+.review-section__header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.review-section__divider {
+  border-bottom: 1px dashed var(--border, #E7E5E4);
+  margin-bottom: 12px;
+}
+
+.review-nutrition-box.is-missing {
+  background-color: #FAFAFA;
+  border-color: var(--border, #E7E5E4);
+}
+
+.review-nutrition-box.is-missing .review-nutrition-box__val {
+  color: var(--text-secondary, #78716C);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+/* Larger modal width for inspect & edit ingredient */
+.modal__content.modal-large,
+.modal-dialog.modal-large {
+  max-width: min(860px, calc(100vw - 24px));
+}
+
+/* ============================================
+   RESPONSIVE BREAKPOINTS: ADMIN NUTRITION UI
+   ============================================ */
+@media (max-width: 1023px) and (min-width: 768px) {
+  .admin-ing-form-macros,
+  .ing-detail-macros {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .review-general-grid {
+    grid-template-columns: 200px 1fr;
+    gap: 16px;
+  }
+}
+
+@media (max-width: 767px) {
+  .admin-ing-form-macros,
+  .ing-detail-macros {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .review-general-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .review-general-grid__img {
+    height: 200px;
+  }
+}
+
+@media (max-width: 600px) {
+  .admin-ing-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .admin-ing-toolbar__search {
+    max-width: none;
+    flex: 1 1 auto;
+  }
+
+  .admin-ing-toolbar__filters {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .admin-ing-toolbar__filters .form-select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .review-nutrition-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Stacked row cards on mobile <= 600px (zero horizontal overflow) */
+  .admin-ing-table,
+  .review-ing-table {
+    min-width: 0 !important;
+    width: 100%;
+    display: block;
+  }
+
+  .admin-ing-table thead,
+  .review-ing-table thead {
+    display: none;
+  }
+
+  .admin-ing-table tbody,
+  .review-ing-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .admin-ing-table tbody tr,
+  .review-ing-table tbody tr {
+    display: block;
+    background-color: var(--bg-white, #FFFFFF);
+    border: 1px solid var(--border, #E7E5E4);
+    border-radius: 12px;
+    padding: 10px 12px;
+  }
+
+  .admin-ing-table tbody tr.admin-ing-empty-row {
+    border: none;
+    padding: 16px 8px;
+  }
+
+  .admin-ing-table tbody tr.admin-ing-empty-row td {
+    display: block;
+    text-align: center;
+    padding: 8px;
+  }
+
+  .admin-ing-table tbody tr.admin-ing-empty-row td::before {
+    content: none;
+  }
+
+  .admin-ing-table tbody td,
+  .review-ing-table tbody td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-light, #F5F5F4);
+    text-align: right;
+    max-width: none;
+    word-break: break-word;
+  }
+
+  .admin-ing-table tbody td:last-child,
+  .review-ing-table tbody td:last-child {
+    border-bottom: none;
+    padding-bottom: 2px;
+  }
+
+  .admin-ing-table tbody td::before,
+  .review-ing-table tbody td::before {
+    content: attr(data-label);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--text-secondary, #78716C);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .ing-actions-group {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .ing-aliases-preview {
+    justify-content: flex-end;
+  }
+}
+
+
 
