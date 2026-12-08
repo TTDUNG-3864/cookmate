@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+*.log
+logs/
+.DS_Store
+
+database/*.db
+
+__pycache__/
+*.py[cod]

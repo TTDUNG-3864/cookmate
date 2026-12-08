@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thống kê & Báo cáo | CookMate Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="../../assets/css/variables.css">
+  <link rel="stylesheet" href="../../assets/css/reset.css">
+  <link rel="stylesheet" href="../../assets/css/base.css">
+  <link rel="stylesheet" href="../../assets/css/layout.css">
+  <link rel="stylesheet" href="../../assets/css/components.css">
+  <link rel="stylesheet" href="../../assets/css/pages.css">
+  <link rel="stylesheet" href="../../assets/css/admin.css">
+  <link rel="stylesheet" href="../../assets/css/responsive.css">
+  <script src="../../assets/js/admin-guard.js"></script>
+  <script>
+    (function() {
+      var isClosed = sessionStorage.getItem('cookmate_sidebar_closed') === 'true' ||
+                     sessionStorage.getItem('cookmate_sidebar_collapsed') === 'true';
+      if (isClosed && window.innerWidth >= 1024) {
+        document.documentElement.classList.add('sidebar-is-closed');
+      }
+    })();
+  </script>
+</head>
+<body data-admin-page="statistics">
+
+  <div class="admin-layout">
+    
+    <!-- Sidebar -->
+    <aside class="admin-sidebar" id="adminSidebar">
+      <div class="admin-sidebar__header">
+        <a href="index.html" class="admin-sidebar__logo">
+          <i class="fa-solid fa-utensils"></i>
+          <span>CookMate</span>
+        </a>
+        <span class="admin-sidebar__badge">Admin</span>
+        <button class="admin-sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Đóng menu sidebar" title="Đóng menu sidebar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <nav class="admin-sidebar__nav">
+        <!-- Nút Xem website CookMate ở đầu Sidebar -->
+        <div class="admin-sidebar__top-action">
+          <a href="../../index.html" class="admin-sidebar__link admin-sidebar__link--website" id="btnViewWebsite" data-tooltip="Xem website CookMate" title="Xem website CookMate">
+            <i class="fa-solid fa-globe"></i>
+            <span>Xem website CookMate</span>
+          </a>
+        </div>
+        <div class="admin-sidebar__divider"></div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Hệ thống</div>
+          <a href="index.html" class="admin-sidebar__link" data-tooltip="Tổng quan" title="Tổng quan">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Tổng quan</span>
+          </a>
+          <a href="statistics.html" class="admin-sidebar__link active" data-tooltip="Thống kê & Báo cáo" title="Thống kê & Báo cáo">
+            <i class="fa-solid fa-chart-line"></i>
+            <span>Thống kê & Báo cáo</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Kiểm duyệt & Biên tập</div>
+          <a href="approve-recipes.html" class="admin-sidebar__link" data-tooltip="Duyệt công thức" title="Duyệt công thức">
+            <i class="fa-solid fa-clipboard-check"></i>
+            <span>Duyệt công thức</span>
+            <span class="badge badge-warning text-xs ml-auto" id="sidebarPendingBadge" style="display:none">0</span>
+          </a>
+          <a href="recipe-form.html" class="admin-sidebar__link" data-tooltip="Thêm công thức" title="Thêm công thức">
+            <i class="fa-solid fa-circle-plus"></i>
+            <span>Thêm công thức</span>
+          </a>
+          <a href="recipes.html" class="admin-sidebar__link" data-tooltip="Quản lý Công thức" title="Quản lý Công thức">
+            <i class="fa-solid fa-book-open"></i>
+            <span>Quản lý Công thức</span>
+          </a>
+          <a href="categories.html" class="admin-sidebar__link" data-tooltip="Quản lý Danh mục" title="Quản lý Danh mục">
+            <i class="fa-solid fa-layer-group"></i>
+            <span>Quản lý Danh mục</span>
+          </a>
+          <a href="ingredients.html" class="admin-sidebar__link" data-tooltip="Quản lý Nguyên liệu" title="Quản lý Nguyên liệu">
+            <i class="fa-solid fa-carrot"></i>
+            <span>Quản lý Nguyên liệu</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Người dùng & Tương tác</div>
+          <a href="accounts.html" class="admin-sidebar__link" data-tooltip="Quản lý Tài khoản" title="Quản lý Tài khoản">
+            <i class="fa-solid fa-users"></i>
+            <span>Quản lý Tài khoản</span>
+          </a>
+          <a href="comments.html" class="admin-sidebar__link" data-tooltip="Quản lý Bình luận" title="Quản lý Bình luận">
+            <i class="fa-solid fa-comments"></i>
+            <span>Quản lý Bình luận</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="admin-sidebar__footer">
+        <div class="admin-sidebar__user">
+          <div class="user-avatar" id="adminUserAvatar">A</div>
+          <div>
+            <div class="admin-sidebar__user-name" id="adminUserName">Admin</div>
+            <div class="admin-sidebar__user-role">Quản trị viên</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="admin-sidebar__backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Main Content -->
+    <main class="admin-main">
+      <header class="admin-header">
+        <h1 class="admin-header__title">Báo cáo & Thống kê Dữ liệu CookMate</h1>
+      </header>
+
+      <div class="admin-content">
+        
+        <div class="mb-6 flex-between flex-wrap gap-3">
+          <div>
+            <h2 class="admin-content__title">Phân tích hệ sinh thái</h2>
+            <p class="admin-content__subtitle">Báo cáo tổng hợp số liệu công thức, phân bố độ khó và tương tác người dùng.</p>
+          </div>
+          <span class="badge badge-primary text-xs">
+            <i class="fa-solid fa-rotate mr-1"></i> Cập nhật thời gian thực
+          </span>
+        </div>
+
+        <!-- 4 KPI Metrics -->
+        <div class="dashboard-stats">
+          <div class="stat-card">
+            <div class="stat-card__icon" style="background-color: var(--primary); color: white;">
+              <i class="fa-solid fa-fire"></i>
+            </div>
+            <div class="stat-card__content">
+              <span class="stat-card__label">Tổng lượt xem món</span>
+              <span class="stat-card__value" id="kpiTotalViews">0</span>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-card__icon" style="background-color: #2E7D4F; color: white;">
+              <i class="fa-solid fa-heart"></i>
+            </div>
+            <div class="stat-card__content">
+              <span class="stat-card__label">Lượt yêu thích</span>
+              <span class="stat-card__value" id="kpiFavorites">0</span>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-card__icon" style="background-color: #3B82F6; color: white;">
+              <i class="fa-solid fa-comments"></i>
+            </div>
+            <div class="stat-card__content">
+              <span class="stat-card__label">Tổng bình luận</span>
+              <span class="stat-card__value" id="kpiComments">0</span>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-card__icon" style="background-color: #EAB308; color: white;">
+              <i class="fa-solid fa-star"></i>
+            </div>
+            <div class="stat-card__content">
+              <span class="stat-card__label">Đánh giá trung bình</span>
+              <span class="stat-card__value" id="kpiAvgRating">4.8 / 5</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tăng trưởng & Xu hướng Nội dung theo Tuần / Tháng -->
+        <div class="admin-card stats-trends-card" id="statsTrendsCard">
+          <div class="admin-card__header stats-trends-header">
+            <div class="stats-trends-heading">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-chart-line text-primary mr-1"></i> Tăng trưởng &amp; Xu hướng Nội dung
+              </h3>
+              <p class="stats-trends-subtitle" id="trendPeriodSubtitle">
+                Theo dõi số liệu tăng trưởng công thức, người dùng và tương tác theo tuần hoặc theo tháng.
+              </p>
+            </div>
+
+            <div class="stats-trends-controls">
+              <div class="stats-segmented" role="group" aria-label="Chế độ xem theo tuần hoặc tháng">
+                <button type="button" class="stats-segmented__btn active" data-granularity="week">Theo tuần</button>
+                <button type="button" class="stats-segmented__btn" data-granularity="month">Theo tháng</button>
+              </div>
+
+              <select id="trendPresetSelect" class="form-select stats-preset-select" aria-label="Chọn khoảng thời gian nhanh">
+                <option value="4w">4 tuần gần nhất</option>
+                <option value="8w" selected>8 tuần gần nhất</option>
+                <option value="12w">12 tuần gần nhất</option>
+                <option value="24w">24 tuần gần nhất</option>
+                <option value="3m">3 tháng gần nhất</option>
+                <option value="6m">6 tháng gần nhất</option>
+                <option value="12m">12 tháng gần nhất</option>
+                <option value="custom">Tùy chỉnh ngày</option>
+              </select>
+
+              <div class="stats-date-range">
+                <input type="date" id="trendStartDate" class="form-input stats-date-input" aria-label="Từ ngày">
+                <span class="stats-date-sep">→</span>
+                <input type="date" id="trendEndDate" class="form-input stats-date-input" aria-label="Đến ngày">
+              </div>
+
+              <button type="button" id="btnApplyTrendFilter" class="btn btn-primary btn-sm">
+                <i class="fa-solid fa-filter"></i>
+                <span>Áp dụng</span>
+              </button>
+              <button type="button" id="btnResetTrendFilter" class="btn btn-ghost btn-sm" title="Đặt lại mặc định" aria-label="Đặt lại mặc định">
+                <i class="fa-solid fa-rotate-left"></i>
+              </button>
+            </div>
+          </div>
+
+          <div class="admin-card__body">
+            <div class="stats-status-banner" id="trendStatusBanner" role="status"></div>
+
+            <!-- 4 Growth Summary Tiles -->
+            <div class="stats-growth-grid">
+              <div class="stats-growth-tile">
+                <div class="stats-growth-tile__top">
+                  <span class="stats-growth-tile__label">
+                    <span class="stats-growth-tile__dot" style="background-color: #E85D2A;"></span>
+                    Công thức mới
+                  </span>
+                  <i class="fa-solid fa-book-open text-primary text-xs"></i>
+                </div>
+                <div class="stats-growth-tile__main">
+                  <span class="stats-growth-tile__value" id="trendSumRecipes">0</span>
+                  <span class="stats-delta stats-delta--flat" id="trendDeltaRecipes">—</span>
+                </div>
+                <div class="stats-growth-tile__sub" id="trendSubRecipes">Chưa có dữ liệu trong kỳ</div>
+              </div>
+
+              <div class="stats-growth-tile">
+                <div class="stats-growth-tile__top">
+                  <span class="stats-growth-tile__label">
+                    <span class="stats-growth-tile__dot" style="background-color: #2E7D4F;"></span>
+                    Thành viên mới
+                  </span>
+                  <i class="fa-solid fa-user-plus text-success text-xs"></i>
+                </div>
+                <div class="stats-growth-tile__main">
+                  <span class="stats-growth-tile__value" id="trendSumUsers">0</span>
+                  <span class="stats-delta stats-delta--flat" id="trendDeltaUsers">—</span>
+                </div>
+                <div class="stats-growth-tile__sub" id="trendSubUsers">So với kỳ liền trước</div>
+              </div>
+
+              <div class="stats-growth-tile">
+                <div class="stats-growth-tile__top">
+                  <span class="stats-growth-tile__label">
+                    <span class="stats-growth-tile__dot" style="background-color: #3B82F6;"></span>
+                    Bình luận mới
+                  </span>
+                  <i class="fa-solid fa-comments text-xs" style="color: #3B82F6;"></i>
+                </div>
+                <div class="stats-growth-tile__main">
+                  <span class="stats-growth-tile__value" id="trendSumComments">0</span>
+                  <span class="stats-delta stats-delta--flat" id="trendDeltaComments">—</span>
+                </div>
+                <div class="stats-growth-tile__sub" id="trendSubComments">Thảo luận &amp; đánh giá</div>
+              </div>
+
+              <div class="stats-growth-tile">
+                <div class="stats-growth-tile__top">
+                  <span class="stats-growth-tile__label">
+                    <span class="stats-growth-tile__dot" style="background-color: #F59E0B;"></span>
+                    Lượt yêu thích mới
+                  </span>
+                  <i class="fa-solid fa-heart text-warning text-xs"></i>
+                </div>
+                <div class="stats-growth-tile__main">
+                  <span class="stats-growth-tile__value" id="trendSumFavorites">0</span>
+                  <span class="stats-delta stats-delta--flat" id="trendDeltaFavorites">—</span>
+                </div>
+                <div class="stats-growth-tile__sub" id="trendSubFavorites">Lưu món yêu thích</div>
+              </div>
+            </div>
+
+            <!-- Interactive Bar Chart -->
+            <div class="stats-chart-section">
+              <div class="stats-chart-bar-header">
+                <h4 class="stats-chart-bar-title" id="trendChartTitle">Biểu đồ tăng trưởng theo tuần</h4>
+                <div class="stats-legend" id="trendChartLegend">
+                  <button type="button" class="stats-legend-chip" data-metric="recipes">
+                    <span class="stats-legend-chip__swatch" style="background-color: #E85D2A;"></span>
+                    <span>Công thức mới</span>
+                  </button>
+                  <button type="button" class="stats-legend-chip" data-metric="users">
+                    <span class="stats-legend-chip__swatch" style="background-color: #2E7D4F;"></span>
+                    <span>Thành viên mới</span>
+                  </button>
+                  <button type="button" class="stats-legend-chip" data-metric="comments">
+                    <span class="stats-legend-chip__swatch" style="background-color: #3B82F6;"></span>
+                    <span>Bình luận</span>
+                  </button>
+                  <button type="button" class="stats-legend-chip" data-metric="favorites">
+                    <span class="stats-legend-chip__swatch" style="background-color: #F59E0B;"></span>
+                    <span>Yêu thích</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="stats-chart-shell">
+                <div class="stats-chart-tooltip" id="trendChartTooltip" aria-hidden="true"></div>
+                <div class="stats-chart-scroll" id="trendChartContainer">
+                  <!-- Rendered by JS -->
+                </div>
+              </div>
+            </div>
+
+            <!-- Bottom Subgrid: Content Trends & Period Breakdown Table -->
+            <div class="stats-trends-subgrid">
+              <div class="stats-subpanel">
+                <div class="stats-subpanel__header">
+                  <h4 class="stats-subpanel__title">
+                    <i class="fa-solid fa-fire-flame-curved text-primary mr-1"></i> Xu hướng nội dung trong kỳ
+                  </h4>
+                  <span class="text-xs text-secondary" id="trendCategoryTotalLabel">0 công thức</span>
+                </div>
+                <div class="stats-subpanel__body">
+                  <div class="stats-source-pills" id="trendSourceSummary">
+                    <!-- Rendered by JS -->
+                  </div>
+                  <div class="stats-trend-cat-list" id="trendCategoryList">
+                    <!-- Rendered by JS -->
+                  </div>
+                </div>
+              </div>
+
+              <div class="stats-subpanel">
+                <div class="stats-subpanel__header">
+                  <h4 class="stats-subpanel__title">
+                    <i class="fa-solid fa-table-list text-primary mr-1"></i> Số liệu chi tiết theo kỳ
+                  </h4>
+                  <span class="text-xs text-secondary" id="trendTableCountLabel">0 kỳ</span>
+                </div>
+                <div class="table-responsive stats-table-scroll">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Kỳ thống kê</th>
+                        <th>Công thức</th>
+                        <th>Thành viên</th>
+                        <th>Bình luận</th>
+                        <th>Yêu thích</th>
+                        <th>Tăng trưởng</th>
+                      </tr>
+                    </thead>
+                    <tbody id="trendDetailTableBody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Charts Grid (2 columns: Category distribution + Difficulty distribution) -->
+        <div class="grid grid-2 gap-6 mb-8">
+          
+          <!-- Category Breakdown Bar Chart -->
+          <div class="admin-card">
+            <div class="admin-card__header">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-chart-column text-primary mr-1"></i> Phân bố Công thức theo Danh mục
+              </h3>
+            </div>
+            <div class="admin-card__body space-y-4" id="categoryBarsContainer">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+          <!-- Difficulty Breakdown Bar Chart -->
+          <div class="admin-card">
+            <div class="admin-card__header">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-signal text-primary mr-1"></i> Phân bố theo Cấp độ Thực hiện
+              </h3>
+            </div>
+            <div class="admin-card__body space-y-5" id="difficultyBarsContainer">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Top Ranking Tables (2 columns: Most viewed & Most commented) -->
+        <div class="grid grid-2 gap-6">
+          
+          <!-- Top 5 Most Viewed -->
+          <div class="admin-card">
+            <div class="admin-card__header">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-trophy text-warning mr-1"></i> Top 5 Công thức Xem nhiều nhất
+              </h3>
+            </div>
+            <div class="admin-card__body admin-card__body--flush">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Tên món ăn</th>
+                      <th>Lượt xem</th>
+                      <th>Độ khó</th>
+                    </tr>
+                  </thead>
+                  <tbody id="topViewsTable"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Top 5 Most Commented -->
+          <div class="admin-card">
+            <div class="admin-card__header">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-comment-dots text-info mr-1"></i> Top 5 Món Thảo luận Sôi nổi nhất
+              </h3>
+            </div>
+            <div class="admin-card__body admin-card__body--flush">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Tên món ăn</th>
+                      <th>Bình luận</th>
+                      <th>Đánh giá</th>
+                    </tr>
+                  </thead>
+                  <tbody id="topCommentsTable"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    </main>
+
+  </div>
+
+  <script src="../../assets/js/utils.js"></script>
+  <script src="../../assets/js/data/categories.js"></script>
+  <script src="../../assets/js/data/ingredients.js"></script>
+  <script src="../../assets/js/data/users.js"></script>
+  <script src="../../assets/js/data/recipes.js"></script>
+  <script src="../../assets/js/storage.js"></script>
+  <script src="../../assets/js/components.js"></script>
+  <script src="../../assets/js/navigation.js"></script>
+  <script src="../../assets/js/app.js"></script>
+  <script src="../../assets/js/admin-shell.js"></script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      if (!checkAdminAuth()) return;
+      setupSidebar();
+      renderStatistics();
+      initTrendsSection();
+      updatePendingBadge();
+    });
+
+    function checkAdminAuth() {
+      if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
+        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/statistics.html');
+        return false;
+      }
+      var user = CookMateStorage.getCurrentUser();
+      if (!user || user.role !== 'admin') {
+        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/statistics.html');
+        return false;
+      }
+      var nameEl = document.getElementById('adminUserName');
+      var avatarEl = document.getElementById('adminUserAvatar');
+      if (nameEl) nameEl.textContent = user.name;
+      if (avatarEl) avatarEl.textContent = user.name.charAt(0).toUpperCase();
+      return true;
+    }
+
+    function updatePendingBadge() {
+      var sideBadge = document.getElementById('sidebarPendingBadge');
+      if (sideBadge && CookMateStorage.getPendingRecipes) {
+        var count = CookMateStorage.getPendingRecipes().length;
+        sideBadge.textContent = count;
+        sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+      }
+    }
+
+    function setupSidebar() {
+      // Quản lý đồng bộ bởi AdminShell (assets/js/admin-shell.js)
+    }
+
+    function renderStatistics() {
+      var recipes = CookMateStorage.getAllRecipes();
+      var categories = CookMateStorage.getAllCategories();
+      var comments = CookMateStorage.getAllComments();
+      var favorites = CookMateStorage.getFavorites();
+
+      // 1. KPI
+      var totalViews = recipes.reduce(function(acc, r) { return acc + (r.views || 0); }, 0);
+      var avgRating = (recipes.reduce(function(acc, r) { return acc + (r.rating || 4.8); }, 0) / (recipes.length || 1)).toFixed(1);
+
+      var stats = CookMateStorage.getStatistics ? CookMateStorage.getStatistics() : {};
+      document.getElementById('kpiTotalViews').textContent = formatNumber(totalViews);
+      document.getElementById('kpiFavorites').textContent = formatNumber(Number(stats.totalFavorites != null ? stats.totalFavorites : favorites.length));
+      document.getElementById('kpiComments').textContent = comments.length;
+      document.getElementById('kpiAvgRating').textContent = avgRating + ' / 5.0';
+
+      // 2. Phân bố theo Danh mục
+      var catContainer = document.getElementById('categoryBarsContainer');
+      var totalRecipes = recipes.length || 1;
+
+      catContainer.innerHTML = categories.map(function(cat) {
+        var count = recipes.filter(function(r) { return r.categoryId === cat.id; }).length;
+        var percent = Math.round((count / totalRecipes) * 100);
+
+        return `
+          <div class="stat-progress-item">
+            <div class="flex-between text-xs font-semibold mb-1">
+              <span><i class="fa-solid ${cat.icon || 'fa-utensils'} mr-1 text-primary"></i> ${escapeHtml(cat.name)}</span>
+              <span><strong>${count} món</strong> (${percent}%)</span>
+            </div>
+            <div class="w-full bg-light rounded-full h-2.5 overflow-hidden">
+              <div class="h-full rounded-full transition-all" style="width: ${percent}%; background-color: var(--primary);"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 3. Phân bố theo Độ khó
+      var diffContainer = document.getElementById('difficultyBarsContainer');
+      var easyCount = recipes.filter(function(r) { return r.difficulty === 'Dễ'; }).length;
+      var medCount = recipes.filter(function(r) { return r.difficulty === 'Trung bình'; }).length;
+      var hardCount = recipes.filter(function(r) { return r.difficulty === 'Khó'; }).length;
+
+      var diffs = [
+        { name: 'Dễ thực hiện', count: easyCount, color: '#16A34A', percent: Math.round((easyCount / totalRecipes) * 100) },
+        { name: 'Trung bình', count: medCount, color: '#F59E0B', percent: Math.round((medCount / totalRecipes) * 100) },
+        { name: 'Khó / Công phu', count: hardCount, color: '#DC2626', percent: Math.round((hardCount / totalRecipes) * 100) }
+      ];
+
+      diffContainer.innerHTML = diffs.map(function(d) {
+        return `
+          <div class="stat-progress-item">
+            <div class="flex-between text-xs font-semibold mb-1">
+              <span>${d.name}</span>
+              <span><strong>${d.count} món</strong> (${d.percent}%)</span>
+            </div>
+            <div class="w-full bg-light rounded-full h-3 overflow-hidden">
+              <div class="h-full rounded-full transition-all" style="width: ${d.percent}%; background-color: ${d.color};"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 4. Top 5 xem nhiều nhất
+      var topViews = recipes.slice().sort(function(a, b) {
+        return (b.views || 0) - (a.views || 0);
+      }).slice(0, 5);
+
+      document.getElementById('topViewsTable').innerHTML = topViews.map(function(r, idx) {
+        return `
+          <tr>
+            <td><strong>#${idx + 1}</strong></td>
+            <td>
+              <a href="../recipe-detail.html?id=${r.id}" class="text-primary font-bold text-xs" target="_blank">
+                ${escapeHtml(r.title)}
+              </a>
+            </td>
+            <td><strong>${formatNumber(r.views || 0)}</strong></td>
+            <td>
+              <span class="badge ${r.difficulty === 'Dễ' ? 'badge-success' : (r.difficulty === 'Khó' ? 'badge-danger' : 'badge-warning')} text-[10px]">
+                ${escapeHtml(r.difficulty || 'Dễ')}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      // 5. Top 5 bình luận nhiều nhất
+      var topComments = recipes.slice().map(function(r) {
+        var commentCount = (r.comments ? r.comments.length : 0) + CookMateStorage.getCommentsForRecipe(r.id).length;
+        return Object.assign({}, r, { commentTotal: commentCount });
+      }).sort(function(a, b) {
+        return b.commentTotal - a.commentTotal;
+      }).slice(0, 5);
+
+      document.getElementById('topCommentsTable').innerHTML = topComments.map(function(r, idx) {
+        return `
+          <tr>
+            <td><strong>#${idx + 1}</strong></td>
+            <td>
+              <a href="../recipe-detail.html?id=${r.id}" class="text-primary font-bold text-xs" target="_blank">
+                ${escapeHtml(r.title)}
+              </a>
+            </td>
+            <td><strong>${r.commentTotal}</strong> bình luận</td>
+            <td class="text-xs text-warning">
+              <i class="fa-solid fa-star"></i> ${r.rating || 4.8}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    var TREND_METRICS = [
+      { key: 'recipes', label: 'Công thức mới', color: '#E85D2A' },
+      { key: 'users', label: 'Thành viên mới', color: '#2E7D4F' },
+      { key: 'comments', label: 'Bình luận', color: '#3B82F6' },
+      { key: 'favorites', label: 'Yêu thích', color: '#F59E0B' }
+    ];
+
+    var trendState = {
+      granularity: 'week',
+      preset: '8w',
+      startDate: '',
+      endDate: '',
+      visibleMetrics: { recipes: true, users: true, comments: true, favorites: true },
+      data: null,
+      loading: false
+    };
+
+    function _vnTodayDateStr() {
+      try {
+        var parts = new Intl.DateTimeFormat('en-CA', {
+          timeZone: 'Asia/Ho_Chi_Minh',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit'
+        }).formatToParts(new Date());
+        var map = {};
+        parts.forEach(function(p) { map[p.type] = p.value; });
+        if (map.year && map.month && map.day) {
+          return map.year + '-' + map.month + '-' + map.day;
+        }
+      } catch (e) {}
+      var d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function _parseYmd(str) {
+      var parts = String(str || '').split('-');
+      if (parts.length !== 3) return null;
+      return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    }
+
+    function _formatYmd(d) {
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function _formatDisplayDate(ymd) {
+      var parts = String(ymd || '').split('-');
+      if (parts.length !== 3) return ymd || '';
+      return parts[2] + '/' + parts[1] + '/' + parts[0];
+    }
+
+    function computePresetRange(preset) {
+      var todayStr = _vnTodayDateStr();
+      var endDate = _parseYmd(todayStr) || new Date();
+      var startDate = new Date(endDate.getTime());
+
+      if (/^(\d+)w$/.test(preset)) {
+        var weeks = parseInt(RegExp.$1, 10);
+        var dayOfWeek = (endDate.getDay() + 6) % 7; // Mon=0..Sun=6
+        startDate.setDate(startDate.getDate() - dayOfWeek - (weeks - 1) * 7);
+        return { granularity: 'week', startDate: _formatYmd(startDate), endDate: _formatYmd(endDate) };
+      }
+
+      if (/^(\d+)m$/.test(preset)) {
+        var months = parseInt(RegExp.$1, 10);
+        startDate = new Date(endDate.getFullYear(), endDate.getMonth() - (months - 1), 1);
+        return { granularity: 'month', startDate: _formatYmd(startDate), endDate: _formatYmd(endDate) };
+      }
+
+      return null;
+    }
+
+    function setTrendBanner(message, type) {
+      var banner = document.getElementById('trendStatusBanner');
+      if (!banner) return;
+      if (!message) {
+        banner.className = 'stats-status-banner';
+        banner.innerHTML = '';
+        return;
+      }
+      var icon = type === 'error' ? 'fa-circle-exclamation' : 'fa-circle-info';
+      banner.className = 'stats-status-banner ' + (type === 'error' ? 'is-error' : 'is-info');
+      banner.innerHTML = '<i class="fa-solid ' + icon + '"></i><span>' + escapeHtml(message) + '</span>';
+    }
+
+    function syncTrendControlUI() {
+      var segBtns = document.querySelectorAll('#statsTrendsCard .stats-segmented__btn');
+      segBtns.forEach(function(btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-granularity') === trendState.granularity);
+      });
+      var presetEl = document.getElementById('trendPresetSelect');
+      if (presetEl && presetEl.value !== trendState.preset) {
+        presetEl.value = trendState.preset;
+      }
+      var startEl = document.getElementById('trendStartDate');
+      var endEl = document.getElementById('trendEndDate');
+      if (startEl && trendState.startDate) startEl.value = trendState.startDate;
+      if (endEl && trendState.endDate) endEl.value = trendState.endDate;
+
+      var chartTitle = document.getElementById('trendChartTitle');
+      if (chartTitle) {
+        chartTitle.textContent = trendState.granularity === 'month'
+          ? 'Biểu đồ tăng trưởng theo tháng'
+          : 'Biểu đồ tăng trưởng theo tuần';
+      }
+    }
+
+    function initTrendsSection() {
+      var card = document.getElementById('statsTrendsCard');
+      if (!card) return;
+
+      var initial = computePresetRange('8w');
+      trendState.granularity = 'week';
+      trendState.preset = '8w';
+      trendState.startDate = initial.startDate;
+      trendState.endDate = initial.endDate;
+      syncTrendControlUI();
+
+      // Segmented toggle (Theo tuần / Theo tháng)
+      card.querySelectorAll('.stats-segmented__btn').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var nextMode = btn.getAttribute('data-granularity');
+          if (!nextMode || nextMode === trendState.granularity) return;
+          trendState.granularity = nextMode;
+          if (trendState.preset !== 'custom') {
+            var nextPreset = nextMode === 'month' ? '6m' : '8w';
+            var computed = computePresetRange(nextPreset);
+            trendState.preset = nextPreset;
+            if (computed) {
+              trendState.startDate = computed.startDate;
+              trendState.endDate = computed.endDate;
+            }
+          }
+          syncTrendControlUI();
+          loadTrendStatistics();
+        });
+      });
+
+      // Preset select
+      var presetEl = document.getElementById('trendPresetSelect');
+      if (presetEl) {
+        presetEl.addEventListener('change', function() {
+          var val = presetEl.value;
+          trendState.preset = val;
+          if (val === 'custom') {
+            var sInp = document.getElementById('trendStartDate');
+            if (sInp) sInp.focus();
+            return;
+          }
+          var computed = computePresetRange(val);
+          if (computed) {
+            trendState.granularity = computed.granularity;
+            trendState.startDate = computed.startDate;
+            trendState.endDate = computed.endDate;
+            syncTrendControlUI();
+            loadTrendStatistics();
+          }
+        });
+      }
+
+      // Custom date inputs switch preset to custom
+      ['trendStartDate', 'trendEndDate'].forEach(function(id) {
+        var inp = document.getElementById(id);
+        if (!inp) return;
+        inp.addEventListener('change', function() {
+          trendState.preset = 'custom';
+          var pEl = document.getElementById('trendPresetSelect');
+          if (pEl) pEl.value = 'custom';
+        });
+      });
+
+      // Apply button
+      var applyBtn = document.getElementById('btnApplyTrendFilter');
+      if (applyBtn) {
+        applyBtn.addEventListener('click', function() {
+          var sVal = (document.getElementById('trendStartDate') || {}).value || '';
+          var eVal = (document.getElementById('trendEndDate') || {}).value || '';
+          if (!sVal || !eVal) {
+            setTrendBanner('Vui lòng chọn đầy đủ cả ngày bắt đầu và ngày kết thúc.', 'error');
+            return;
+          }
+          if (sVal > eVal) {
+            setTrendBanner('Ngày bắt đầu không được lớn hơn ngày kết thúc.', 'error');
+            return;
+          }
+          trendState.startDate = sVal;
+          trendState.endDate = eVal;
+          loadTrendStatistics();
+        });
+      }
+
+      // Reset button
+      var resetBtn = document.getElementById('btnResetTrendFilter');
+      if (resetBtn) {
+        resetBtn.addEventListener('click', function() {
+          var defaultPreset = trendState.granularity === 'month' ? '6m' : '8w';
+          var computed = computePresetRange(defaultPreset);
+          trendState.preset = defaultPreset;
+          if (computed) {
+            trendState.startDate = computed.startDate;
+            trendState.endDate = computed.endDate;
+          }
+          syncTrendControlUI();
+          loadTrendStatistics();
+        });
+      }
+
+      // Legend toggle chips
+      card.querySelectorAll('.stats-legend-chip').forEach(function(chip) {
+        chip.addEventListener('click', function() {
+          var metric = chip.getAttribute('data-metric');
+          if (!metric) return;
+          var activeCount = TREND_METRICS.filter(function(m) { return trendState.visibleMetrics[m.key]; }).length;
+          if (trendState.visibleMetrics[metric] && activeCount <= 1) {
+            return; // Keep at least 1 metric visible
+          }
+          trendState.visibleMetrics[metric] = !trendState.visibleMetrics[metric];
+          chip.classList.toggle('is-muted', !trendState.visibleMetrics[metric]);
+          if (trendState.data) {
+            renderTrendChart(trendState.data);
+          }
+        });
+      });
+
+      loadTrendStatistics();
+    }
+
+    function loadTrendStatistics() {
+      setTrendBanner('', '');
+      var applyBtn = document.getElementById('btnApplyTrendFilter');
+      if (applyBtn) applyBtn.disabled = true;
+
+      var promise;
+      if (typeof CookMateStorage !== 'undefined' && CookMateStorage.fetchAdminStatisticsTrends && CookMateStorage.isHttpMode && CookMateStorage.isHttpMode()) {
+        promise = CookMateStorage.fetchAdminStatisticsTrends({
+          granularity: trendState.granularity,
+          startDate: trendState.startDate,
+          endDate: trendState.endDate
+        });
+      } else {
+        promise = Promise.resolve(buildClientTrendsFallback());
+      }
+
+      promise.then(function(payload) {
+        trendState.data = payload;
+        if (payload && payload.range) {
+          trendState.startDate = payload.range.startDate || trendState.startDate;
+          trendState.endDate = payload.range.endDate || trendState.endDate;
+          syncTrendControlUI();
+        }
+        renderTrendDashboard(payload);
+      }).catch(function(err) {
+        var msg = (err && err.message) || 'Không thể tải dữ liệu tăng trưởng từ máy chủ.';
+        setTrendBanner(msg, 'error');
+        var fallback = buildClientTrendsFallback();
+        trendState.data = fallback;
+        renderTrendDashboard(fallback);
+      }).finally(function() {
+        if (applyBtn) applyBtn.disabled = false;
+      });
+    }
+
+    function buildClientTrendsFallback() {
+      var start = _parseYmd(trendState.startDate) || new Date();
+      var end = _parseYmd(trendState.endDate) || new Date();
+      var mode = trendState.granularity === 'month' ? 'month' : 'week';
+      var buckets = [];
+      var bucketMap = {};
+
+      function isoWeekInfo(d) {
+        var tmp = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        var dayNum = tmp.getUTCDay() || 7;
+        tmp.setUTCDate(tmp.getUTCDate() + 4 - dayNum);
+        var yearStart = new Date(Date.UTC(tmp.getUTCFullYear(), 0, 1));
+        var weekNo = Math.ceil((((tmp - yearStart) / 86400000) + 1) / 7);
+        return { year: tmp.getUTCFullYear(), week: weekNo };
+      }
+
+      function keyForDate(d) {
+        if (mode === 'month') {
+          return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+        }
+        var info = isoWeekInfo(d);
+        return info.year + '-W' + String(info.week).padStart(2, '0');
+      }
+
+      if (mode === 'week') {
+        var cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+        cur.setDate(cur.getDate() - ((cur.getDay() + 6) % 7));
+        while (cur <= end) {
+          var wkEnd = new Date(cur.getTime());
+          wkEnd.setDate(wkEnd.getDate() + 6);
+          var info = isoWeekInfo(cur);
+          var k = info.year + '-W' + String(info.week).padStart(2, '0');
+          var cs = cur < start ? start : cur;
+          var ce = wkEnd > end ? end : wkEnd;
+          var b = {
+            key: k,
+            label: 'T' + String(info.week).padStart(2, '0'),
+            fullLabel: 'Tuần ' + String(info.week).padStart(2, '0') + '/' + info.year,
+            rangeLabel: _formatDisplayDate(_formatYmd(cs)).slice(0, 5) + ' - ' + _formatDisplayDate(_formatYmd(ce)).slice(0, 5),
+            startDate: _formatYmd(cs),
+            endDate: _formatYmd(ce),
+            recipes: 0, approvedRecipes: 0, pendingRecipes: 0, users: 0, comments: 0, favorites: 0, totalInteractions: 0
+          };
+          buckets.push(b);
+          bucketMap[k] = b;
+          cur.setDate(cur.getDate() + 7);
+        }
+      } else {
+        var cy = start.getFullYear(), cm = start.getMonth();
+        while (cy < end.getFullYear() || (cy === end.getFullYear() && cm <= end.getMonth())) {
+          var ms = new Date(cy, cm, 1);
+          var me = new Date(cy, cm + 1, 0);
+          var mk = cy + '-' + String(cm + 1).padStart(2, '0');
+          var mcs = ms < start ? start : ms;
+          var mce = me > end ? end : me;
+          var mb = {
+            key: mk,
+            label: 'T' + (cm + 1) + '/' + String(cy).slice(2),
+            fullLabel: 'Tháng ' + String(cm + 1).padStart(2, '0') + '/' + cy,
+            rangeLabel: _formatDisplayDate(_formatYmd(mcs)).slice(0, 5) + ' - ' + _formatDisplayDate(_formatYmd(mce)).slice(0, 5),
+            startDate: _formatYmd(mcs),
+            endDate: _formatYmd(mce),
+            recipes: 0, approvedRecipes: 0, pendingRecipes: 0, users: 0, comments: 0, favorites: 0, totalInteractions: 0
+          };
+          buckets.push(mb);
+          bucketMap[mk] = mb;
+          cm += 1;
+          if (cm > 11) { cm = 0; cy += 1; }
+        }
+      }
+
+      var recipes = (typeof CookMateStorage !== 'undefined' && CookMateStorage.getAllRecipes) ? CookMateStorage.getAllRecipes(true) : [];
+      var users = (typeof CookMateStorage !== 'undefined' && CookMateStorage.getAllUsers) ? CookMateStorage.getAllUsers() : [];
+      var comments = (typeof CookMateStorage !== 'undefined' && CookMateStorage.getAllComments) ? CookMateStorage.getAllComments() : [];
+      var categories = (typeof CookMateStorage !== 'undefined' && CookMateStorage.getAllCategories) ? CookMateStorage.getAllCategories() : [];
+
+      var catLookup = {};
+      categories.forEach(function(c) { catLookup[String(c.id)] = c; });
+
+      var sumR = 0, sumApp = 0, sumPen = 0, sumRej = 0, sumU = 0, sumC = 0;
+      var catAgg = {};
+      var srcAgg = { user: 0, ai: 0, db: 0 };
+
+      function toLocalYmdDate(val) {
+        var dt = typeof parseUtcDate === 'function' ? parseUtcDate(val) : (val ? new Date(val) : null);
+        if (!dt || isNaN(dt.getTime())) return null;
+        return new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+      }
+
+      recipes.forEach(function(r) {
+        var d = toLocalYmdDate(r.createdAt || r.created_at);
+        if (!d || d < start || d > end) return;
+        sumR += 1;
+        var st = String(r.status || 'approved').toLowerCase();
+        if (st === 'approved') sumApp += 1;
+        else if (st === 'pending') sumPen += 1;
+        else if (st === 'rejected') sumRej += 1;
+
+        var src = String(r.sourceType || 'DB').toLowerCase();
+        if (srcAgg[src] != null) srcAgg[src] += 1;
+
+        var bk = bucketMap[keyForDate(d)];
+        if (bk) {
+          bk.recipes += 1;
+          if (st === 'approved') bk.approvedRecipes += 1;
+          if (st === 'pending') bk.pendingRecipes += 1;
+        }
+        var cid = String(r.categoryId || 'other');
+        if (!catAgg[cid]) {
+          var cObj = catLookup[cid];
+          catAgg[cid] = {
+            categoryId: r.categoryId,
+            name: r.categoryName || (cObj && cObj.name) || 'Khác',
+            icon: (cObj && cObj.icon) || 'fa-utensils',
+            count: 0,
+            views: 0
+          };
+        }
+        catAgg[cid].count += 1;
+        catAgg[cid].views += Number(r.views || 0);
+      });
+
+      users.forEach(function(u) {
+        var d = toLocalYmdDate(u.joinDate || u.createdAt);
+        if (!d || d < start || d > end) return;
+        sumU += 1;
+        var bk = bucketMap[keyForDate(d)];
+        if (bk) bk.users += 1;
+      });
+
+      comments.forEach(function(c) {
+        var d = toLocalYmdDate(c.createdAt);
+        if (!d || d < start || d > end) return;
+        sumC += 1;
+        var bk = bucketMap[keyForDate(d)];
+        if (bk) { bk.comments += 1; bk.totalInteractions += 1; }
+      });
+
+      var topCats = Object.keys(catAgg).map(function(k) { return catAgg[k]; }).sort(function(a, b) {
+        return b.count - a.count || b.views - a.views;
+      }).slice(0, 6);
+      var denom = sumR || 1;
+      topCats.forEach(function(item) { item.percent = Math.round((item.count / denom) * 100); });
+
+      return {
+        granularity: mode,
+        range: {
+          startDate: _formatYmd(start),
+          endDate: _formatYmd(end),
+          bucketCount: buckets.length
+        },
+        summary: {
+          recipes: { current: sumR, previous: 0, delta: sumR, growthPct: 0, hasBaseline: false, approved: sumApp, pending: sumPen, rejected: sumRej },
+          users: { current: sumU, previous: 0, delta: sumU, growthPct: 0, hasBaseline: false },
+          comments: { current: sumC, previous: 0, delta: sumC, growthPct: 0, hasBaseline: false },
+          favorites: { current: 0, previous: 0, delta: 0, growthPct: 0, hasBaseline: false }
+        },
+        series: buckets,
+        contentTrends: {
+          topCategories: topCats,
+          statusBreakdown: { approved: sumApp, pending: sumPen, rejected: sumRej },
+          sourceBreakdown: srcAgg
+        }
+      };
+    }
+
+    function renderDeltaBadge(el, metricObj) {
+      if (!el || !metricObj) return;
+      var cur = Number(metricObj.current || 0);
+      var prev = Number(metricObj.previous || 0);
+      var delta = Number(metricObj.delta != null ? metricObj.delta : (cur - prev));
+      var hasBase = Boolean(metricObj.hasBaseline);
+
+      if (!hasBase) {
+        if (cur > 0) {
+          el.className = 'stats-delta stats-delta--up';
+          el.innerHTML = '<i class="fa-solid fa-arrow-trend-up"></i> +' + formatNumber(cur) + ' mới';
+        } else {
+          el.className = 'stats-delta stats-delta--flat';
+          el.textContent = '0 mới';
+        }
+        return;
+      }
+
+      var pct = Number(metricObj.growthPct || 0);
+      if (delta > 0) {
+        el.className = 'stats-delta stats-delta--up';
+        el.innerHTML = '<i class="fa-solid fa-arrow-up"></i> +' + pct + '%';
+      } else if (delta < 0) {
+        el.className = 'stats-delta stats-delta--down';
+        el.innerHTML = '<i class="fa-solid fa-arrow-down"></i> ' + pct + '%';
+      } else {
+        el.className = 'stats-delta stats-delta--flat';
+        el.textContent = '0% (Không đổi)';
+      }
+    }
+
+    function renderTrendDashboard(data) {
+      if (!data) return;
+      var range = data.range || {};
+      var summary = data.summary || {};
+      var series = Array.isArray(data.series) ? data.series : [];
+
+      // Subtitle
+      var subEl = document.getElementById('trendPeriodSubtitle');
+      if (subEl) {
+        var unitLabel = data.granularity === 'month' ? 'tháng' : 'tuần';
+        subEl.textContent = 'Thống kê theo ' + unitLabel + ' • ' +
+          _formatDisplayDate(range.startDate) + ' – ' + _formatDisplayDate(range.endDate) +
+          ' (' + series.length + ' ' + unitLabel + ')';
+      }
+
+      // 4 Summary Tiles
+      var rec = summary.recipes || {};
+      var usr = summary.users || {};
+      var cmt = summary.comments || {};
+      var fav = summary.favorites || {};
+
+      document.getElementById('trendSumRecipes').textContent = formatNumber(Number(rec.current || 0));
+      document.getElementById('trendSumUsers').textContent = formatNumber(Number(usr.current || 0));
+      document.getElementById('trendSumComments').textContent = formatNumber(Number(cmt.current || 0));
+      document.getElementById('trendSumFavorites').textContent = formatNumber(Number(fav.current || 0));
+
+      renderDeltaBadge(document.getElementById('trendDeltaRecipes'), rec);
+      renderDeltaBadge(document.getElementById('trendDeltaUsers'), usr);
+      renderDeltaBadge(document.getElementById('trendDeltaComments'), cmt);
+      renderDeltaBadge(document.getElementById('trendDeltaFavorites'), fav);
+
+      var subRecEl = document.getElementById('trendSubRecipes');
+      if (subRecEl) {
+        subRecEl.textContent = Number(rec.approved || 0) + ' đã duyệt • ' +
+          Number(rec.pending || 0) + ' chờ duyệt • Kỳ trước: ' + Number(rec.previous || 0);
+      }
+      var subUsrEl = document.getElementById('trendSubUsers');
+      if (subUsrEl) subUsrEl.textContent = 'Kỳ liền trước: ' + formatNumber(Number(usr.previous || 0)) + ' thành viên';
+      var subCmtEl = document.getElementById('trendSubComments');
+      if (subCmtEl) subCmtEl.textContent = 'Kỳ liền trước: ' + formatNumber(Number(cmt.previous || 0)) + ' bình luận';
+      var subFavEl = document.getElementById('trendSubFavorites');
+      if (subFavEl) subFavEl.textContent = 'Kỳ liền trước: ' + formatNumber(Number(fav.previous || 0)) + ' yêu thích';
+
+      renderTrendChart(data);
+      renderContentTrendsPanel(data);
+      renderTrendDetailTable(data);
+    }
+
+    function renderTrendChart(data) {
+      var container = document.getElementById('trendChartContainer');
+      var tooltip = document.getElementById('trendChartTooltip');
+      if (!container) return;
+
+      if (tooltip) {
+        tooltip.classList.remove('is-visible');
+      }
+
+      var series = Array.isArray(data.series) ? data.series : [];
+      if (series.length === 0) {
+        container.innerHTML = '<div class="text-center py-8 text-secondary text-sm">Không có dữ liệu trong khoảng thời gian đã chọn.</div>';
+        return;
+      }
+
+      var activeMetrics = TREND_METRICS.filter(function(m) { return trendState.visibleMetrics[m.key]; });
+      if (activeMetrics.length === 0) activeMetrics = [TREND_METRICS[0]];
+
+      var maxVal = 0;
+      series.forEach(function(item) {
+        activeMetrics.forEach(function(m) {
+          var v = Number(item[m.key] || 0);
+          if (v > maxVal) maxVal = v;
+        });
+      });
+
+      var yMax = maxVal <= 0 ? 4 : Math.ceil(maxVal * 1.15);
+      var yStep = Math.max(1, Math.ceil(yMax / 4));
+      yMax = yStep * 4;
+
+      var padLeft = 40;
+      var padRight = 16;
+      var padTop = 18;
+      var padBottom = 42;
+      var plotH = 185;
+      var svgH = padTop + plotH + padBottom;
+      var minSlotW = Math.max(54, activeMetrics.length * 14 + 22);
+      var svgW = Math.max(680, padLeft + padRight + series.length * minSlotW);
+      var plotW = svgW - padLeft - padRight;
+      var slotW = plotW / series.length;
+
+      var parts = [];
+      parts.push('<svg class="stats-chart-svg" viewBox="0 0 ' + svgW + ' ' + svgH + '" style="min-width:' + svgW + 'px;height:' + svgH + 'px;" role="img" aria-label="Biểu đồ tăng trưởng theo kỳ">');
+
+      // Horizontal Gridlines & Y Ticks
+      for (var t = 0; t <= 4; t++) {
+        var tickVal = t * yStep;
+        var yPos = padTop + plotH - (tickVal / yMax) * plotH;
+        parts.push('<line x1="' + padLeft + '" y1="' + yPos.toFixed(1) + '" x2="' + (svgW - padRight) + '" y2="' + yPos.toFixed(1) + '" stroke="' + (t === 0 ? '#D6D3D1' : '#F0ECE6') + '" stroke-dasharray="' + (t === 0 ? '' : '4 4') + '" stroke-width="1" />');
+        parts.push('<text x="' + (padLeft - 8) + '" y="' + (yPos + 4).toFixed(1) + '" text-anchor="end" font-size="11" fill="#78716C" font-family="Be Vietnam Pro, sans-serif">' + tickVal + '</text>');
+      }
+
+      // Grouped Bars
+      var barGap = 3;
+      var groupInnerW = Math.min(slotW * 0.74, activeMetrics.length * 16 + (activeMetrics.length - 1) * barGap);
+      var barW = Math.max(6, (groupInnerW - (activeMetrics.length - 1) * barGap) / activeMetrics.length);
+
+      series.forEach(function(item, idx) {
+        var slotX = padLeft + idx * slotW;
+        var groupStartX = slotX + (slotW - groupInnerW) / 2;
+
+        // Hover hit zone
+        parts.push('<rect class="stats-chart-hit" data-idx="' + idx + '" x="' + (slotX + 2).toFixed(1) + '" y="' + padTop + '" width="' + Math.max(10, slotW - 4).toFixed(1) + '" height="' + plotH + '" rx="6" />');
+
+        activeMetrics.forEach(function(m, mIdx) {
+          var val = Number(item[m.key] || 0);
+          var barH = val > 0 ? Math.max(4, (val / yMax) * plotH) : 0;
+          var bx = groupStartX + mIdx * (barW + barGap);
+          var by = padTop + plotH - barH;
+          if (barH > 0) {
+            parts.push('<rect class="stats-chart-bar" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + barW.toFixed(1) + '" height="' + barH.toFixed(1) + '" rx="3" fill="' + m.color + '" pointer-events="none" />');
+          } else {
+            parts.push('<rect x="' + bx.toFixed(1) + '" y="' + (padTop + plotH - 2) + '" width="' + barW.toFixed(1) + '" height="2" rx="1" fill="#E7E5E4" pointer-events="none" />');
+          }
+        });
+
+        // X Axis Label
+        var labelX = slotX + slotW / 2;
+        parts.push('<text x="' + labelX.toFixed(1) + '" y="' + (padTop + plotH + 17) + '" text-anchor="middle" font-size="11" font-weight="600" fill="#292524" font-family="Be Vietnam Pro, sans-serif">' + escapeHtml(item.label) + '</text>');
+        if (series.length <= 14) {
+          parts.push('<text x="' + labelX.toFixed(1) + '" y="' + (padTop + plotH + 31) + '" text-anchor="middle" font-size="9.5" fill="#78716C" font-family="Be Vietnam Pro, sans-serif">' + escapeHtml(item.rangeLabel || '') + '</text>');
+        }
+      });
+
+      if (maxVal === 0) {
+        parts.push('<text x="' + (padLeft + plotW / 2).toFixed(1) + '" y="' + (padTop + plotH / 2).toFixed(1) + '" text-anchor="middle" font-size="12.5" font-weight="600" fill="#78716C" font-family="Be Vietnam Pro, sans-serif">Chưa có phát sinh dữ liệu mới trong khoảng thời gian đã chọn</text>');
+      }
+
+      parts.push('</svg>');
+      container.innerHTML = parts.join('');
+
+      // Attach hover interactions for tooltip
+      if (tooltip) {
+        var hits = container.querySelectorAll('.stats-chart-hit');
+        hits.forEach(function(hit) {
+          hit.addEventListener('mouseenter', function() {
+            var idx = parseInt(hit.getAttribute('data-idx'), 10);
+            var item = series[idx];
+            if (!item) return;
+            hits.forEach(function(h) { h.classList.remove('is-active'); });
+            hit.classList.add('is-active');
+            tooltip.innerHTML =
+              '<div class="stats-chart-tooltip__title">' + escapeHtml(item.fullLabel || item.label) + '</div>' +
+              '<div class="stats-chart-tooltip__range">' + escapeHtml(item.rangeLabel || '') + '</div>' +
+              TREND_METRICS.map(function(m) {
+                return '<div class="stats-chart-tooltip__row">' +
+                  '<span class="stats-chart-tooltip__label"><span class="stats-chart-tooltip__dot" style="background:' + m.color + '"></span>' + escapeHtml(m.label) + '</span>' +
+                  '<strong>' + formatNumber(Number(item[m.key] || 0)) + '</strong>' +
+                '</div>';
+              }).join('');
+            tooltip.classList.add('is-visible');
+          });
+        });
+
+        container.onmouseleave = function() {
+          container.querySelectorAll('.stats-chart-hit').forEach(function(h) { h.classList.remove('is-active'); });
+          tooltip.classList.remove('is-visible');
+        };
+      }
+    }
+
+    function renderContentTrendsPanel(data) {
+      var trends = data.contentTrends || {};
+      var topCategories = Array.isArray(trends.topCategories) ? trends.topCategories : [];
+      var statusBk = trends.statusBreakdown || {};
+      var sourceBk = trends.sourceBreakdown || {};
+      var totalRecipesInPeriod = Number((data.summary && data.summary.recipes && data.summary.recipes.current) || 0);
+
+      var totalLbl = document.getElementById('trendCategoryTotalLabel');
+      if (totalLbl) {
+        totalLbl.textContent = totalRecipesInPeriod + ' công thức mới';
+      }
+
+      var sourceEl = document.getElementById('trendSourceSummary');
+      if (sourceEl) {
+        sourceEl.innerHTML =
+          '<span class="badge badge-success"><i class="fa-solid fa-check"></i> Đã duyệt: ' + Number(statusBk.approved || 0) + '</span>' +
+          '<span class="badge badge-warning"><i class="fa-solid fa-hourglass-half"></i> Chờ duyệt: ' + Number(statusBk.pending || 0) + '</span>' +
+          '<span class="badge badge-info"><i class="fa-solid fa-user"></i> Thành viên: ' + Number(sourceBk.user || 0) + '</span>' +
+          '<span class="badge badge-primary"><i class="fa-solid fa-wand-magic-sparkles"></i> AI: ' + Number(sourceBk.ai || 0) + '</span>' +
+          '<span class="badge"><i class="fa-solid fa-database"></i> Hệ thống: ' + Number(sourceBk.db || 0) + '</span>';
+      }
+
+      var catListEl = document.getElementById('trendCategoryList');
+      if (!catListEl) return;
+
+      if (topCategories.length === 0) {
+        catListEl.innerHTML = '<p class="text-secondary text-xs text-center py-4">Chưa có công thức nào được tạo mới trong khoảng thời gian này.</p>';
+        return;
+      }
+
+      catListEl.innerHTML = topCategories.map(function(cat) {
+        return `
+          <div class="stat-progress-item">
+            <div class="flex-between text-xs font-semibold mb-1">
+              <span><i class="fa-solid ${escapeHtml(cat.icon || 'fa-utensils')} mr-1 text-primary"></i> ${escapeHtml(cat.name)}</span>
+              <span><strong>${cat.count} món</strong> (${cat.percent}%) • ${formatNumber(cat.views || 0)} lượt xem</span>
+            </div>
+            <div class="stats-trend-cat-track">
+              <div class="stats-trend-cat-fill" style="width: ${cat.percent}%;"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderTrendDetailTable(data) {
+      var tbody = document.getElementById('trendDetailTableBody');
+      var countLbl = document.getElementById('trendTableCountLabel');
+      if (!tbody) return;
+
+      var series = Array.isArray(data.series) ? data.series : [];
+      if (countLbl) {
+        countLbl.textContent = series.length + (data.granularity === 'month' ? ' tháng' : ' tuần');
+      }
+
+      if (series.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-secondary text-xs">Không có dữ liệu trong khoảng thời gian đã chọn.</td></tr>';
+        return;
+      }
+
+      // Compute activity score per bucket to show period-over-period change, then display newest period first
+      var rowsWithGrowth = series.map(function(item, idx) {
+        var activity = Number(item.recipes || 0) + Number(item.users || 0) + Number(item.comments || 0) + Number(item.favorites || 0);
+        var growthHtml = '<span class="text-xs text-secondary">—</span>';
+        if (idx > 0) {
+          var prevItem = series[idx - 1];
+          var prevAct = Number(prevItem.recipes || 0) + Number(prevItem.users || 0) + Number(prevItem.comments || 0) + Number(prevItem.favorites || 0);
+          var diff = activity - prevAct;
+          if (prevAct === 0) {
+            growthHtml = diff > 0
+              ? '<span class="stats-delta stats-delta--up">+' + diff + '</span>'
+              : '<span class="stats-delta stats-delta--flat">0</span>';
+          } else {
+            var pct = Math.round((diff / prevAct) * 100);
+            if (diff > 0) growthHtml = '<span class="stats-delta stats-delta--up">+' + pct + '%</span>';
+            else if (diff < 0) growthHtml = '<span class="stats-delta stats-delta--down">' + pct + '%</span>';
+            else growthHtml = '<span class="stats-delta stats-delta--flat">0%</span>';
+          }
+        }
+        return { item: item, growthHtml: growthHtml };
+      }).reverse();
+
+      tbody.innerHTML = rowsWithGrowth.map(function(entry) {
+        var item = entry.item;
+        return `
+          <tr>
+            <td>
+              <div class="font-bold text-xs">${escapeHtml(item.fullLabel || item.label)}</div>
+              <div class="text-secondary" style="font-size:11px;">${escapeHtml(item.rangeLabel || '')}</div>
+            </td>
+            <td><strong>${formatNumber(item.recipes || 0)}</strong></td>
+            <td><strong>${formatNumber(item.users || 0)}</strong></td>
+            <td><strong>${formatNumber(item.comments || 0)}</strong></td>
+            <td><strong>${formatNumber(item.favorites || 0)}</strong></td>
+            <td>${entry.growthHtml}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  </script>
+</body>
+</html>
