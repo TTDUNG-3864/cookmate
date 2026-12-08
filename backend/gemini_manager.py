@@ -106,8 +106,9 @@ class GeminiPolicyError(GeminiManagerError):
 
 
 class GeminiServiceUnavailable(GeminiManagerError):
-    def __init__(self, http_status: int | None = None):
+    def __init__(self, http_status: int | None = None, reason: str | None = None):
         super().__init__(SAFE_UNAVAILABLE_MESSAGE, error_code="AI_SERVICE_UNAVAILABLE", http_status=http_status)
+        self.reason = reason
 
 
 class _EmptyModelResponse(Exception):
@@ -194,14 +195,43 @@ def _structured_reasons(error: BaseException) -> set[str]:
     return found
 
 
-def _is_timeout_or_network_error(error: BaseException) -> bool:
-    if isinstance(error, (TimeoutError, socket.timeout, ConnectionError, OSError)):
+def _is_timeout_error(error: BaseException) -> bool:
+    if isinstance(error, (TimeoutError, socket.timeout)):
         return True
     names = {base.__name__ for base in type(error).__mro__}
     return bool(names.intersection({
         "TimeoutException", "ConnectTimeout", "ReadTimeout", "WriteTimeout", "PoolTimeout",
+    }))
+
+
+def _is_offline_error(error: BaseException) -> bool:
+    if _is_timeout_error(error):
+        return False
+    if isinstance(error, (ConnectionError, OSError)):
+        return True
+    names = {base.__name__ for base in type(error).__mro__}
+    return bool(names.intersection({
         "ConnectError", "NetworkError", "RemoteProtocolError",
     }))
+
+
+def _is_timeout_or_network_error(error: BaseException) -> bool:
+    return _is_timeout_error(error) or _is_offline_error(error)
+
+
+def _classify_unavailable_reason(error: BaseException, http_status: int | None) -> str:
+    if _is_timeout_error(error) or http_status in (408, 504):
+        return "timeout"
+    if _is_offline_error(error):
+        return "offline"
+    if http_status == 429:
+        return "rate_limit"
+    if http_status in (500, 502, 503):
+        return "service_unavailable"
+    existing_reason = getattr(error, "reason", None)
+    if isinstance(existing_reason, str) and existing_reason:
+        return existing_reason
+    return "service_unavailable"
 
 
 def _retry_after_seconds(error: BaseException) -> float | None:
@@ -538,8 +568,9 @@ def _build_extended_candidates(exclude: list[str], key_fp: str, *, allow_discove
 
 
 def _run_with_failover(contents: list[Any], system_instruction: str, *, generation_config: Any | None = None,
-                       operation: str = "chat") -> dict[str, Any]:
+                       operation: str = "chat", deadline_seconds: float | None = None) -> dict[str, Any]:
     started = time.monotonic()
+    deadline = (started + max(0.5, float(deadline_seconds))) if deadline_seconds is not None else None
     primary = Config.GEMINI_PRIMARY_MODEL
     fallback_model = Config.GEMINI_FALLBACK_MODEL
     validation = validate_gemini_configuration()
@@ -612,7 +643,7 @@ def _run_with_failover(contents: list[Any], system_instruction: str, *, generati
     if skip_legacy_fallback:
         _mark_model_unhealthy(fallback_model, key_fp)
         tried.append(fallback_model)
-    elif fallback_model not in tried and (is_mocked or not _is_model_unhealthy(fallback_model, key_fp)):
+    elif (deadline is None or time.monotonic() < deadline) and fallback_model not in tried and (is_mocked or not _is_model_unhealthy(fallback_model, key_fp)):
         tried.append(fallback_model)
         logger.info("[AI FALLBACK] Model: %s Status: STARTED", fallback_model)
         try:
@@ -643,6 +674,8 @@ def _run_with_failover(contents: list[Any], system_instruction: str, *, generati
     # Smart Model Resolver + auto-discovery fallback chain when primary + fallback failed
     extended = _build_extended_candidates(tried, key_fp, allow_discovery=not is_mocked)
     for resolved_model in extended:
+        if deadline is not None and time.monotonic() >= deadline:
+            break
         tried.append(resolved_model)
         logger.info("[AI SMART FALLBACK] Model: %s Status: STARTED", resolved_model)
         try:
@@ -666,11 +699,13 @@ def _run_with_failover(contents: list[Any], system_instruction: str, *, generati
                 _mark_model_unhealthy(resolved_model, key_fp)
             logger.warning("[AI SMART FALLBACK] Model: %s Status: FAILED (%s)", resolved_model, _safe_failure_reason(smart_error, _failure_kind(smart_error)))
 
+    final_status = _http_status(last_error) or primary_status
+    final_reason = _classify_unavailable_reason(last_error, final_status)
     logger.error("[AI FAILURE] Gemini models failed after trying: %s", ",".join(tried))
     _log("complete_failed", tried[-1], round((time.monotonic() - started) * 1000),
-         status=_http_status(last_error), primary_status=primary_status,
+         status=final_status, primary_status=primary_status,
          reason=_safe_failure_reason(last_error, _failure_kind(last_error)), fallback=True)
-    raise GeminiServiceUnavailable(_http_status(last_error) or primary_status) from None
+    raise GeminiServiceUnavailable(final_status, reason=final_reason) from None
 
 
 def generate_ai_response(message: str, conversation_history: list[dict[str, Any]] | None = None,
@@ -972,7 +1007,12 @@ def generate_ai_response_with_diagnostics(
     }
 
 
-def generate_grounded_response(prompt: str, *, system_instruction: str = "") -> dict[str, Any]:
+def generate_grounded_response(
+    prompt: str,
+    *,
+    system_instruction: str = "",
+    timeout_seconds: float | None = None,
+) -> dict[str, Any]:
     """Grounded-search adapter sharing the same sequential model failover policy."""
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
         raise GeminiInputError()
@@ -984,4 +1024,10 @@ def generate_grounded_response(prompt: str, *, system_instruction: str = "") -> 
         tools=[types.Tool(google_search=types.GoogleSearch())],
         max_output_tokens=1600,
     )
-    return _run_with_failover(contents, system_instruction, generation_config=config, operation="grounded_search")
+    return _run_with_failover(
+        contents,
+        system_instruction,
+        generation_config=config,
+        operation="grounded_search",
+        deadline_seconds=timeout_seconds,
+    )

@@ -310,6 +310,7 @@
               <div id="adminIngList" class="space-y-3">
                 <!-- Dynamic rows -->
               </div>
+              <div id="recipeNutritionSummary" class="recipe-nutrition-summary mt-4"></div>
             </div>
           </div>
 
@@ -373,502 +374,622 @@
   <script src="../../assets/js/navigation.js"></script>
   <script src="../../assets/js/app.js"></script>
   <script src="../../assets/js/admin-shell.js"></script>
+  <script src="../../assets/js/nutrition-form.js"></script>
 
   <script>
-    var isEdit = false;
-    var editId = null;
-    var selectedImageFile = null;
-    var objectPreviewUrl = null;
-    var urlImageLoadError = false;
-    var MAX_IMAGE_BYTES = 5 * 1024 * 1024;
-    var ALLOWED_IMAGE_EXT_RE = /\.(jpg|jpeg|png|webp)$/i;
-    var ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
+    (function () {
+      'use strict';
 
-    function formatFileBytes(bytes) {
-      if (bytes < 1024) return bytes + ' B';
-      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-      return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
-    }
+      var isEdit = false;
+      var editId = null;
+      var selectedImageFile = null;
+      var objectPreviewUrl = null;
+      var urlImageLoadError = false;
+      var MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+      var ALLOWED_IMAGE_EXT_RE = /\.(jpg|jpeg|png|webp)$/i;
+      var ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/png', 'image/webp'];
 
-    function showImageError(msg) {
-      var errEl = document.getElementById('recipeImageError');
-      if (!errEl) return;
-      if (msg) {
-        errEl.textContent = msg;
-        errEl.style.display = 'block';
-      } else {
-        errEl.textContent = '';
-        errEl.style.display = 'none';
-      }
-    }
-
-    document.addEventListener('DOMContentLoaded', function() {
-      if (!checkAdminAuth()) return;
-
-      setupSidebar();
-      initCategories();
-      setupImagePreview();
-
-      var params = new URLSearchParams(window.location.search);
-      var idParam = params.get('id');
-
-      if (idParam) {
-        isEdit = true;
-        editId = idParam;
-        document.getElementById('pageHeaderTitle').textContent = 'Chỉnh sửa công thức (Admin)';
-        document.getElementById('saveRecipeBtn').innerHTML = '<i class="fa-solid fa-save"></i> <span>Thêm công thức</span>';
-        loadRecipeData(idParam);
-      } else {
-        addIngRow();
-        addIngRow();
-        addStepRow();
-        addStepRow();
+      function ensureNutritionForm(callback) {
+        if (window.CookMateNutritionForm) {
+          callback();
+          return;
+        }
+        var existing = document.getElementById('cmNutritionFormScript');
+        if (existing) {
+          existing.addEventListener('load', callback, { once: true });
+          return;
+        }
+        var base = typeof getBasePath === 'function' ? getBasePath() : '../../';
+        var s = document.createElement('script');
+        s.id = 'cmNutritionFormScript';
+        s.src = base + 'assets/js/nutrition-form.js';
+        s.onload = function () { callback(); };
+        s.onerror = function () { callback(); };
+        document.body.appendChild(s);
       }
 
-      document.getElementById('addIngBtn').addEventListener('click', function() { addIngRow(); });
-      document.getElementById('addStepBtn').addEventListener('click', function() { addStepRow(); });
-      document.getElementById('adminRecipeForm').addEventListener('submit', handleFormSubmit);
-
-      updatePendingBadge();
-    });
-
-    function checkAdminAuth() {
-      if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
-        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/recipe-form.html');
-        return false;
+      function initNutritionWidget() {
+        ensureNutritionForm(function () {
+          if (!window.CookMateNutritionForm) return;
+          CookMateNutritionForm.init({
+            formSelector: '#adminRecipeForm',
+            listSelector: '#adminIngList',
+            servingsSelector: '#adminServings',
+            addBtnSelector: '#addIngBtn',
+            summaryId: 'recipeNutritionSummary'
+          });
+          var rows = document.querySelectorAll('#adminIngList .ingredient-row');
+          rows.forEach(function (row) {
+            if (row._cmInitialMeta) {
+              CookMateNutritionForm.bindRow(row, row._cmInitialMeta);
+            } else {
+              CookMateNutritionForm.bindRow(row);
+            }
+          });
+          CookMateNutritionForm.recalculate();
+        });
       }
-      var user = CookMateStorage.getCurrentUser();
-      if (!user || user.role !== 'admin') {
-        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/recipe-form.html');
-        return false;
+
+      function formatFileBytes(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
       }
-      var nameEl = document.getElementById('adminUserName');
-      var avatarEl = document.getElementById('adminUserAvatar');
-      if (nameEl) nameEl.textContent = user.name;
-      if (avatarEl) avatarEl.textContent = user.name.charAt(0).toUpperCase();
-      return true;
-    }
 
-    function setupSidebar() {
-      // Quản lý đồng bộ bởi AdminShell (assets/js/admin-shell.js)
-    }
-
-    function updatePendingBadge() {
-      var sideBadge = document.getElementById('sidebarPendingBadge');
-      if (sideBadge && CookMateStorage.getPendingRecipes) {
-        var count = CookMateStorage.getPendingRecipes().length;
-        sideBadge.textContent = count;
-        sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+      function showImageError(msg) {
+        var errEl = document.getElementById('recipeImageError');
+        if (!errEl) return;
+        if (msg) {
+          errEl.textContent = msg;
+          errEl.style.display = 'block';
+        } else {
+          errEl.textContent = '';
+          errEl.style.display = 'none';
+        }
       }
-    }
 
-    function initCategories() {
-      var select = document.getElementById('adminRecipeCategory');
-      var cats = CookMateStorage.getAllCategories();
-      cats.forEach(function(c) {
-        var opt = document.createElement('option');
-        opt.value = c.id;
-        opt.textContent = c.name;
-        select.appendChild(opt);
+      document.addEventListener('DOMContentLoaded', function () {
+        if (!checkAdminAuth()) return;
+
+        setupSidebar();
+        initCategories();
+        setupImagePreview();
+        initNutritionWidget();
+
+        var params = new URLSearchParams(window.location.search);
+        var idParam = params.get('id');
+
+        if (idParam) {
+          isEdit = true;
+          editId = idParam;
+          var titleEl = document.getElementById('pageHeaderTitle');
+          var saveBtn = document.getElementById('saveRecipeBtn');
+          if (titleEl) titleEl.textContent = 'Chỉnh sửa công thức (Admin)';
+          if (saveBtn) saveBtn.innerHTML = '<i class="fa-solid fa-save"></i> <span>Lưu thay đổi</span>';
+          loadRecipeData(idParam);
+        } else {
+          addIngRow();
+          addIngRow();
+          addStepRow();
+          addStepRow();
+        }
+
+        var addIngBtn = document.getElementById('addIngBtn');
+        var addStepBtn = document.getElementById('addStepBtn');
+        var adminForm = document.getElementById('adminRecipeForm');
+        if (addIngBtn) addIngBtn.addEventListener('click', function () { addIngRow(); });
+        if (addStepBtn) addStepBtn.addEventListener('click', function () { addStepRow(); });
+        if (adminForm) adminForm.addEventListener('submit', handleFormSubmit);
+
+        updatePendingBadge();
       });
-    }
 
-    function clearSelectedFile(hidePreview) {
-      selectedImageFile = null;
-      var fileInput = document.getElementById('recipeImageFile');
-      if (fileInput) fileInput.value = '';
-      var infoBox = document.getElementById('selectedFileInfo');
-      if (infoBox) infoBox.style.display = 'none';
-      if (objectPreviewUrl) {
-        try { URL.revokeObjectURL(objectPreviewUrl); } catch (e) {}
-        objectPreviewUrl = null;
+      function checkAdminAuth() {
+        if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
+          window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/recipe-form.html');
+          return false;
+        }
+        var user = CookMateStorage.getCurrentUser();
+        if (!user || user.role !== 'admin') {
+          window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/recipe-form.html');
+          return false;
+        }
+        var nameEl = document.getElementById('adminUserName');
+        var avatarEl = document.getElementById('adminUserAvatar');
+        if (nameEl) nameEl.textContent = user.name;
+        if (avatarEl) avatarEl.textContent = user.name.charAt(0).toUpperCase();
+        return true;
       }
-      if (hidePreview) {
-        var preview = document.getElementById('imagePreview');
-        var img = document.getElementById('imagePreviewImg');
-        if (preview) preview.style.display = 'none';
-        if (img) img.removeAttribute('src');
-      }
-    }
+      window.checkAdminAuth = checkAdminAuth;
 
-    function handleSelectedImageFile(file) {
-      if (!file) return;
-      showImageError('');
-      urlImageLoadError = false;
-
-      var fileName = String(file.name || '');
-      var mime = String(file.type || '').toLowerCase();
-      var validExt = ALLOWED_IMAGE_EXT_RE.test(fileName);
-      var validMime = !mime || ALLOWED_IMAGE_MIMES.indexOf(mime) !== -1;
-
-      if (!validExt || !validMime) {
-        clearSelectedFile(true);
-        showImageError('Định dạng ảnh không hợp lệ. Vui lòng chọn file JPG, JPEG, PNG hoặc WebP.');
-        return;
-      }
-      if (file.size > MAX_IMAGE_BYTES) {
-        clearSelectedFile(true);
-        showImageError('Dung lượng ảnh vượt quá giới hạn tối đa 5 MB.');
-        return;
+      function setupSidebar() {
+        // Quản lý đồng bộ bởi AdminShell (assets/js/admin-shell.js)
       }
 
-      var urlInput = document.getElementById('adminRecipeImage');
-      if (urlInput) urlInput.value = '';
+      function updatePendingBadge() {
+        var sideBadge = document.getElementById('sidebarPendingBadge');
+        if (sideBadge && CookMateStorage.getPendingRecipes) {
+          var count = CookMateStorage.getPendingRecipes().length;
+          sideBadge.textContent = count;
+          sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+        }
+      }
 
-      if (objectPreviewUrl) {
-        try { URL.revokeObjectURL(objectPreviewUrl); } catch (e) {}
-      }
-      selectedImageFile = file;
-      objectPreviewUrl = URL.createObjectURL(file);
-
-      var nameEl = document.getElementById('selectedFileName');
-      var sizeEl = document.getElementById('selectedFileSize');
-      var infoBox = document.getElementById('selectedFileInfo');
-      if (nameEl) nameEl.textContent = file.name;
-      if (sizeEl) sizeEl.textContent = 'Dung lượng: ' + formatFileBytes(file.size);
-      if (infoBox) infoBox.style.display = 'block';
-
-      var preview = document.getElementById('imagePreview');
-      var img = document.getElementById('imagePreviewImg');
-      if (img && preview) {
-        img.onload = function() {
-          preview.style.display = 'block';
-        };
-        img.onerror = function() {
-          preview.style.display = 'none';
-          clearSelectedFile(false);
-          showImageError('File đã chọn không phải hình ảnh hợp lệ.');
-        };
-        img.src = objectPreviewUrl;
-        preview.style.display = 'block';
-      }
-    }
-
-    function setupImagePreview() {
-      var input = document.getElementById('adminRecipeImage');
-      var fileInput = document.getElementById('recipeImageFile');
-      var chooseBtn = document.getElementById('chooseImageFileBtn');
-      var changeBtn = document.getElementById('changeImageFileBtn');
-      var clearBtn = document.getElementById('clearImageFileBtn');
-      var dropzone = document.getElementById('imageDropzone');
-      var preview = document.getElementById('imagePreview');
-      var img = document.getElementById('imagePreviewImg');
-
-      if (chooseBtn && fileInput) {
-        chooseBtn.addEventListener('click', function(e) {
-          e.stopPropagation();
-          fileInput.click();
-        });
-      }
-      if (changeBtn && fileInput) {
-        changeBtn.addEventListener('click', function() {
-          fileInput.click();
-        });
-      }
-      if (clearBtn) {
-        clearBtn.addEventListener('click', function() {
-          clearSelectedFile(true);
-          showImageError('');
-        });
-      }
-      if (fileInput) {
-        fileInput.addEventListener('change', function() {
-          if (fileInput.files && fileInput.files[0]) {
-            handleSelectedImageFile(fileInput.files[0]);
-          }
-        });
-      }
-      if (dropzone && fileInput) {
-        dropzone.addEventListener('click', function(e) {
-          if (e.target && e.target.id === 'chooseImageFileBtn') return;
-          fileInput.click();
-        });
-        dropzone.addEventListener('dragover', function(e) {
-          e.preventDefault();
-          dropzone.style.borderColor = '#E85D2A';
-          dropzone.style.background = '#FFF7ED';
-        });
-        dropzone.addEventListener('dragleave', function(e) {
-          e.preventDefault();
-          dropzone.style.borderColor = 'rgba(232, 93, 42, 0.35)';
-          dropzone.style.background = '#FFFDF9';
-        });
-        dropzone.addEventListener('drop', function(e) {
-          e.preventDefault();
-          dropzone.style.borderColor = 'rgba(232, 93, 42, 0.35)';
-          dropzone.style.background = '#FFFDF9';
-          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
-            handleSelectedImageFile(e.dataTransfer.files[0]);
-          }
+      function initCategories() {
+        var select = document.getElementById('adminRecipeCategory');
+        if (!select) return;
+        var cats = CookMateStorage.getAllCategories();
+        cats.forEach(function (c) {
+          var opt = document.createElement('option');
+          opt.value = c.id;
+          opt.textContent = c.name;
+          select.appendChild(opt);
         });
       }
 
-      input.addEventListener('input', function() {
-        var url = input.value.trim();
+      function clearSelectedFile(hidePreview) {
+        selectedImageFile = null;
+        var fileInput = document.getElementById('recipeImageFile');
+        if (fileInput) fileInput.value = '';
+        var infoBox = document.getElementById('selectedFileInfo');
+        if (infoBox) infoBox.style.display = 'none';
+        if (objectPreviewUrl) {
+          try { URL.revokeObjectURL(objectPreviewUrl); } catch (e) {}
+          objectPreviewUrl = null;
+        }
+        if (hidePreview) {
+          var preview = document.getElementById('imagePreview');
+          var img = document.getElementById('imagePreviewImg');
+          if (preview) preview.style.display = 'none';
+          if (img) img.removeAttribute('src');
+        }
+      }
+
+      function handleSelectedImageFile(file) {
+        if (!file) return;
         showImageError('');
         urlImageLoadError = false;
-        if (url) {
-          clearSelectedFile(false);
-          if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(url) && !/^\/?static\/uploads\/recipes\//i.test(url)) {
-            preview.style.display = 'none';
-            urlImageLoadError = true;
-            showImageError('URL hình ảnh không đúng định dạng (cần bắt đầu bằng http:// hoặc https://).');
-            return;
-          }
-          img.onload = function() {
-            urlImageLoadError = false;
-            showImageError('');
+
+        var fileName = String(file.name || '');
+        var mime = String(file.type || '').toLowerCase();
+        var validExt = ALLOWED_IMAGE_EXT_RE.test(fileName);
+        var validMime = !mime || ALLOWED_IMAGE_MIMES.indexOf(mime) !== -1;
+
+        if (!validExt || !validMime) {
+          clearSelectedFile(true);
+          showImageError('Định dạng ảnh không hợp lệ. Vui lòng chọn file JPG, JPEG, PNG hoặc WebP.');
+          return;
+        }
+        if (file.size > MAX_IMAGE_BYTES) {
+          clearSelectedFile(true);
+          showImageError('Dung lượng ảnh vượt quá giới hạn tối đa 5 MB.');
+          return;
+        }
+
+        var urlInput = document.getElementById('adminRecipeImage');
+        if (urlInput) urlInput.value = '';
+
+        if (objectPreviewUrl) {
+          try { URL.revokeObjectURL(objectPreviewUrl); } catch (e) {}
+        }
+        selectedImageFile = file;
+        objectPreviewUrl = URL.createObjectURL(file);
+
+        var nameEl = document.getElementById('selectedFileName');
+        var sizeEl = document.getElementById('selectedFileSize');
+        var infoBox = document.getElementById('selectedFileInfo');
+        if (nameEl) nameEl.textContent = file.name;
+        if (sizeEl) sizeEl.textContent = 'Dung lượng: ' + formatFileBytes(file.size);
+        if (infoBox) infoBox.style.display = 'block';
+
+        var preview = document.getElementById('imagePreview');
+        var img = document.getElementById('imagePreviewImg');
+        if (img && preview) {
+          img.onload = function () {
             preview.style.display = 'block';
           };
-          img.onerror = function() {
-            if (input.value.trim() === url) {
-              preview.style.display = 'none';
-              urlImageLoadError = true;
-              showImageError('Không thể tải ảnh từ URL đã nhập. Vui lòng kiểm tra lại liên kết ảnh.');
-            }
-          };
-          img.src = typeof getImageUrl === 'function' ? getImageUrl(url) : url;
-          preview.style.display = 'block';
-        } else {
-          if (!selectedImageFile) {
+          img.onerror = function () {
             preview.style.display = 'none';
-            img.removeAttribute('src');
+            clearSelectedFile(false);
+            showImageError('File đã chọn không phải hình ảnh hợp lệ.');
+          };
+          img.src = objectPreviewUrl;
+          preview.style.display = 'block';
+        }
+      }
+
+      function setupImagePreview() {
+        var input = document.getElementById('adminRecipeImage');
+        var fileInput = document.getElementById('recipeImageFile');
+        var chooseBtn = document.getElementById('chooseImageFileBtn');
+        var changeBtn = document.getElementById('changeImageFileBtn');
+        var clearBtn = document.getElementById('clearImageFileBtn');
+        var dropzone = document.getElementById('imageDropzone');
+        var preview = document.getElementById('imagePreview');
+        var img = document.getElementById('imagePreviewImg');
+
+        if (chooseBtn && fileInput) {
+          chooseBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            fileInput.click();
+          });
+        }
+        if (changeBtn && fileInput) {
+          changeBtn.addEventListener('click', function () {
+            fileInput.click();
+          });
+        }
+        if (clearBtn) {
+          clearBtn.addEventListener('click', function () {
+            clearSelectedFile(true);
+            showImageError('');
+          });
+        }
+        if (fileInput) {
+          fileInput.addEventListener('change', function () {
+            if (fileInput.files && fileInput.files[0]) {
+              handleSelectedImageFile(fileInput.files[0]);
+            }
+          });
+        }
+        if (dropzone && fileInput) {
+          dropzone.addEventListener('click', function (e) {
+            if (e.target && e.target.id === 'chooseImageFileBtn') return;
+            fileInput.click();
+          });
+          dropzone.addEventListener('dragover', function (e) {
+            e.preventDefault();
+            dropzone.style.borderColor = '#E85D2A';
+            dropzone.style.background = '#FFF7ED';
+          });
+          dropzone.addEventListener('dragleave', function (e) {
+            e.preventDefault();
+            dropzone.style.borderColor = 'rgba(232, 93, 42, 0.35)';
+            dropzone.style.background = '#FFFDF9';
+          });
+          dropzone.addEventListener('drop', function (e) {
+            e.preventDefault();
+            dropzone.style.borderColor = 'rgba(232, 93, 42, 0.35)';
+            dropzone.style.background = '#FFFDF9';
+            if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+              handleSelectedImageFile(e.dataTransfer.files[0]);
+            }
+          });
+        }
+
+        if (input) {
+          input.addEventListener('input', function () {
+            var url = input.value.trim();
+            showImageError('');
+            urlImageLoadError = false;
+            if (url) {
+              clearSelectedFile(false);
+              if (!/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(url) && !/^\/?static\/uploads\/recipes\//i.test(url)) {
+                preview.style.display = 'none';
+                urlImageLoadError = true;
+                showImageError('URL hình ảnh không đúng định dạng (cần bắt đầu bằng http:// hoặc https://).');
+                return;
+              }
+              img.onload = function () {
+                urlImageLoadError = false;
+                showImageError('');
+                preview.style.display = 'block';
+              };
+              img.onerror = function () {
+                if (input.value.trim() === url) {
+                  preview.style.display = 'none';
+                  urlImageLoadError = true;
+                  showImageError('Không thể tải ảnh từ URL đã nhập. Vui lòng kiểm tra lại liên kết ảnh.');
+                }
+              };
+              img.src = typeof getImageUrl === 'function' ? getImageUrl(url) : url;
+              preview.style.display = 'block';
+            } else {
+              if (!selectedImageFile) {
+                preview.style.display = 'none';
+                img.removeAttribute('src');
+              }
+            }
+          });
+        }
+      }
+
+      function addIngRow(nameOrObj, amount, unit) {
+        var data = (nameOrObj && typeof nameOrObj === 'object')
+          ? nameOrObj
+          : { name: nameOrObj || '', amount: amount !== undefined ? amount : '', unit: unit || '' };
+        var list = document.getElementById('adminIngList');
+        if (!list) return;
+        var row = document.createElement('div');
+        row.className = 'ingredient-row dynamic-row';
+        var ingId = data.ingredientId || data.id;
+        if (ingId !== undefined && ingId !== null && ingId !== '' && !isNaN(Number(ingId)) && Number(ingId) > 0) {
+          row.setAttribute('data-ingredient-id', String(Math.floor(Number(ingId))));
+        }
+        var rawAmt = (data.amount !== undefined && data.amount !== null && data.amount !== '')
+          ? data.amount
+          : ((data.quantity !== undefined && data.quantity !== null && data.quantity !== '') ? data.quantity : '');
+        row.innerHTML =
+          '<div class="dynamic-row-fields">' +
+            '<input type="text" class="form-input flex-1 ing-name ingredient-name" placeholder="Tên nguyên liệu" value="' + escapeHtml(String(data.name || data.ingredient_name || '')) + '">' +
+            '<input type="number" class="form-input ing-amt ingredient-amount" placeholder="Số lượng" min="0" step="any" value="' + escapeHtml(String(rawAmt)) + '">' +
+            '<input type="text" class="form-input ing-unit ingredient-unit" placeholder="Đơn vị (g, kg, ml, l)" value="' + escapeHtml(String(data.unit || '')) + '">' +
+          '</div>' +
+          '<button type="button" class="dynamic-row-delete" onclick="removeAdminIngRow(this)" title="Xóa">' +
+            '<i class="fa-solid fa-trash"></i>' +
+          '</button>';
+        row._cmInitialMeta = data;
+        list.appendChild(row);
+        if (window.CookMateNutritionForm) {
+          CookMateNutritionForm.bindRow(row, data);
+        }
+      }
+
+      window.removeAdminIngRow = function (btn) {
+        var row = btn.closest('.ingredient-row');
+        var list = document.getElementById('adminIngList');
+        if (list.querySelectorAll('.ingredient-row').length <= 1) {
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast('Cần ít nhất 1 nguyên liệu', 'warning');
           }
+          return;
         }
-      });
-    }
-
-    function addIngRow(name, amount, unit) {
-      var list = document.getElementById('adminIngList');
-      var row = document.createElement('div');
-      row.className = 'ingredient-row dynamic-row';
-      row.innerHTML = `
-        <div class="dynamic-row-fields">
-          <input type="text" class="form-input flex-1 ing-name ingredient-name" placeholder="Tên nguyên liệu" value="${escapeHtml(name || '')}">
-          <input type="number" class="form-input ing-amt ingredient-amount" placeholder="Số lượng" min="0" step="any" value="${amount || ''}">
-          <input type="text" class="form-input ing-unit ingredient-unit" placeholder="Đơn vị (g, ml...)" value="${escapeHtml(unit || '')}">
-        </div>
-        <button type="button" class="dynamic-row-delete" onclick="removeAdminIngRow(this)" title="Xóa">
-          <i class="fa-solid fa-trash"></i>
-        </button>
-      `;
-      list.appendChild(row);
-    }
-
-    function removeAdminIngRow(btn) {
-      var row = btn.closest('.ingredient-row');
-      var list = document.getElementById('adminIngList');
-      if (list.querySelectorAll('.ingredient-row').length <= 1) {
-        if (typeof CookMateUI !== 'undefined') {
-          CookMateUI.showToast('Cần ít nhất 1 nguyên liệu', 'warning');
+        row.remove();
+        if (window.CookMateNutritionForm) {
+          CookMateNutritionForm.recalculate();
         }
-        return;
-      }
-      row.remove();
-    }
-
-    function addStepRow(desc) {
-      var list = document.getElementById('adminStepList');
-      var stepNum = list.querySelectorAll('.step-card').length + 1;
-      var row = document.createElement('div');
-      row.className = 'step-card';
-      row.innerHTML = `
-        <div class="step-card__header">
-          <span class="step-card__badge"><i class="fa-solid fa-list-check"></i> Bước ${stepNum}</span>
-          <button type="button" class="dynamic-row-delete" onclick="removeAdminStepRow(this)" title="Xóa bước">
-            <i class="fa-solid fa-trash"></i>
-          </button>
-        </div>
-        <div class="step-card__body">
-          <textarea class="form-input form-textarea step-desc" rows="3" placeholder="Mô tả chi tiết cách sơ chế, thời gian nấu, mức lửa và mẹo thực hiện bước này...">${escapeHtml(desc || '')}</textarea>
-        </div>
-      `;
-      list.appendChild(row);
-    }
-
-    function removeAdminStepRow(btn) {
-      var card = btn.closest('.step-card');
-      var list = document.getElementById('adminStepList');
-      if (list.querySelectorAll('.step-card').length <= 1) {
-        if (typeof CookMateUI !== 'undefined') {
-          CookMateUI.showToast('Cần ít nhất 1 bước chế biến', 'warning');
-        }
-        return;
-      }
-      card.remove();
-      renumberAdminSteps();
-    }
-
-    function renumberAdminSteps() {
-      var cards = document.querySelectorAll('#adminStepList .step-card');
-      cards.forEach(function(card, idx) {
-        var badge = card.querySelector('.step-card__badge');
-        if (badge) badge.innerHTML = '<i class="fa-solid fa-list-check"></i> Bước ' + (idx + 1);
-      });
-    }
-
-    function loadRecipeData(id) {
-      var recipe = CookMateStorage.getRecipeById(id, true);
-      if (!recipe) {
-        CookMateUI.showToast('Không tìm thấy công thức', 'error');
-        return;
-      }
-
-      document.getElementById('adminRecipeName').value = recipe.title || recipe.name || '';
-      document.getElementById('adminRecipeDesc').value = recipe.description || '';
-      document.getElementById('adminRecipeCategory').value = recipe.categoryId || recipe.category || '';
-      document.getElementById('adminRecipeOccasion').value = recipe.occasion || '';
-      document.getElementById('adminRecipeImage').value = recipe.image || recipe.imageUrl || '';
-      document.getElementById('adminPrepTime').value = recipe.prepTime || 15;
-      document.getElementById('adminCookTime').value = recipe.cookTime || 30;
-      document.getElementById('adminDifficulty').value = recipe.difficulty || 'Trung bình';
-      document.getElementById('adminServings').value = recipe.servings || 4;
-
-      if (recipe.image || recipe.imageUrl) {
-        document.getElementById('imagePreviewImg').src = recipe.image || recipe.imageUrl;
-        document.getElementById('imagePreview').style.display = 'block';
-      }
-
-      var ingList = document.getElementById('adminIngList');
-      ingList.innerHTML = '';
-      if (Array.isArray(recipe.ingredients) && recipe.ingredients.length > 0) {
-        recipe.ingredients.forEach(function(ing) {
-          if (typeof ing === 'string') addIngRow(ing, '', '');
-          else addIngRow(ing.name, ing.amount, ing.unit);
-        });
-      } else {
-        addIngRow();
-      }
-
-      var stepList = document.getElementById('adminStepList');
-      stepList.innerHTML = '';
-      if (Array.isArray(recipe.steps) && recipe.steps.length > 0) {
-        recipe.steps.forEach(function(s) {
-          if (typeof s === 'string') addStepRow(s);
-          else addStepRow(s.description);
-        });
-      } else {
-        addStepRow();
-      }
-    }
-
-    function handleFormSubmit(e) {
-      e.preventDefault();
-
-      var nameInput = document.getElementById('adminRecipeName');
-      var name = nameInput ? nameInput.value.trim() : '';
-      var nameErr = document.getElementById('nameError');
-
-      if (!name) {
-        if (nameErr) nameErr.style.display = 'block';
-        if (nameInput) nameInput.focus();
-        return;
-      }
-      if (nameErr) nameErr.style.display = 'none';
-
-      var desc = document.getElementById('adminRecipeDesc').value.trim();
-      var catId = document.getElementById('adminRecipeCategory').value;
-      var occasion = document.getElementById('adminRecipeOccasion').value;
-      var image = document.getElementById('adminRecipeImage').value.trim();
-      var prepTime = parseInt(document.getElementById('adminPrepTime').value, 10) || 15;
-      var cookTime = parseInt(document.getElementById('adminCookTime').value, 10) || 30;
-      var difficulty = document.getElementById('adminDifficulty').value || 'Trung bình';
-      var servings = parseInt(document.getElementById('adminServings').value, 10) || 4;
-
-      if (!selectedImageFile && !image) {
-        showImageError('Vui lòng cung cấp URL ảnh hoặc tải ảnh từ thiết bị.');
-        document.getElementById('recipeImageError').scrollIntoView({ behavior: 'smooth', block: 'center' });
-        return;
-      }
-      if (!selectedImageFile && urlImageLoadError) {
-        showImageError('URL hình ảnh không hợp lệ hoặc không thể tải ảnh.');
-        document.getElementById('recipeImageError').scrollIntoView({ behavior: 'smooth', block: 'center' });
-        return;
-      }
-      showImageError('');
-
-      // Collect ingredients
-      var ingredients = [];
-      document.querySelectorAll('#adminIngList .ingredient-row, #adminIngList .ing-item-row').forEach(function(row) {
-        var nameEl = row.querySelector('.ingredient-name') || row.querySelector('.ing-name');
-        var amtEl = row.querySelector('.ingredient-amount') || row.querySelector('.ing-amt');
-        var unitEl = row.querySelector('.ingredient-unit') || row.querySelector('.ing-unit');
-        var n = nameEl ? nameEl.value.trim() : '';
-        var a = amtEl ? (parseFloat(amtEl.value) || 0) : 0;
-        var u = unitEl ? unitEl.value.trim() : '';
-        if (n) {
-          ingredients.push({ name: n, amount: a, unit: u });
-        }
-      });
-
-      // Collect steps
-      var steps = [];
-      document.querySelectorAll('#adminStepList .step-card, #adminStepList .step-item-row').forEach(function(row, idx) {
-        var dEl = row.querySelector('.step-desc');
-        var d = dEl ? dEl.value.trim() : '';
-        if (d) {
-          steps.push({ step: idx + 1, description: d });
-        }
-      });
-
-      var currentUser = CookMateStorage.getCurrentUser();
-
-      // Anti-double-click prevention
-      var submitBtn = document.getElementById('saveRecipeBtn');
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang lưu...</span>';
-      }
-
-      var data = {
-        title: name,
-        slug: typeof slugify === 'function' ? slugify(name) : name.toLowerCase().replace(/\\s+/g, '-'),
-        description: desc,
-        categoryId: parseInt(catId, 10) || catId,
-        category: catId,
-        occasion: occasion || null,
-        image: selectedImageFile ? '' : image,
-        imageUrl: selectedImageFile ? '' : image,
-        imageFile: selectedImageFile || null,
-        prepTime: prepTime,
-        cookTime: cookTime,
-        difficulty: difficulty,
-        servings: servings,
-        ingredients: ingredients,
-        steps: steps,
-        authorId: currentUser.id,
-        authorName: currentUser.name,
-        status: 'approved',
-        approvedAt: new Date().toISOString(),
-        approvedBy: currentUser.name,
-        rejectionReason: null,
-        views: 120,
-        rating: 5.0,
-        isNew: true
       };
 
-      var savePromise = (isEdit && editId)
-        ? CookMateStorage.updateRecipe(editId, data)
-        : CookMateStorage.addRecipe(data);
+      function addStepRow(desc) {
+        var list = document.getElementById('adminStepList');
+        if (!list) return;
+        var stepNum = list.querySelectorAll('.step-card').length + 1;
+        var row = document.createElement('div');
+        row.className = 'step-card';
+        row.innerHTML =
+          '<div class="step-card__header">' +
+            '<span class="step-card__badge"><i class="fa-solid fa-list-check"></i> Bước ' + stepNum + '</span>' +
+            '<button type="button" class="dynamic-row-delete" onclick="removeAdminStepRow(this)" title="Xóa bước">' +
+              '<i class="fa-solid fa-trash"></i>' +
+            '</button>' +
+          '</div>' +
+          '<div class="step-card__body">' +
+            '<textarea class="form-input form-textarea step-desc" rows="3" placeholder="Mô tả chi tiết cách sơ chế, thời gian nấu, mức lửa và mẹo thực hiện bước này...">' + escapeHtml(desc || '') + '</textarea>' +
+          '</div>';
+        list.appendChild(row);
+      }
 
-      Promise.resolve(savePromise).then(function() {
-        CookMateUI.showToast(
-          (isEdit && editId)
-            ? 'Đã cập nhật công thức thành công!'
-            : 'Đã thêm và xuất bản công thức công khai ngay!',
-          'success'
-        );
-        setTimeout(function() {
-          window.location.href = 'recipes.html';
-        }, 700);
-      }).catch(function(err) {
-        CookMateUI.showToast((err && err.message) || 'Không thể lưu công thức. Vui lòng thử lại.', 'error');
-        if (submitBtn) {
-          submitBtn.disabled = false;
-          submitBtn.innerHTML = '<i class="fa-solid fa-plus"></i> <span>Thêm công thức</span>';
+      window.removeAdminStepRow = function (btn) {
+        var card = btn.closest('.step-card');
+        var list = document.getElementById('adminStepList');
+        if (list.querySelectorAll('.step-card').length <= 1) {
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast('Cần ít nhất 1 bước chế biến', 'warning');
+          }
+          return;
         }
-      });
-    }
+        card.remove();
+        renumberAdminSteps();
+      };
+
+      function renumberAdminSteps() {
+        var cards = document.querySelectorAll('#adminStepList .step-card');
+        cards.forEach(function (card, idx) {
+          var badge = card.querySelector('.step-card__badge');
+          if (badge) badge.innerHTML = '<i class="fa-solid fa-list-check"></i> Bước ' + (idx + 1);
+        });
+      }
+
+      function hydrateAdminRecipeForm(recipe) {
+        if (!recipe) {
+          if (typeof CookMateUI !== 'undefined') CookMateUI.showToast('Không tìm thấy công thức', 'error');
+          return;
+        }
+
+        document.getElementById('adminRecipeName').value = recipe.title || recipe.name || '';
+        document.getElementById('adminRecipeDesc').value = recipe.description || '';
+        document.getElementById('adminRecipeCategory').value = recipe.categoryId || recipe.category || '';
+        document.getElementById('adminRecipeOccasion').value = recipe.occasion || '';
+        document.getElementById('adminRecipeImage').value = recipe.image || recipe.imageUrl || '';
+        document.getElementById('adminPrepTime').value = recipe.prepTime != null ? recipe.prepTime : 15;
+        document.getElementById('adminCookTime').value = recipe.cookTime != null ? recipe.cookTime : 30;
+        document.getElementById('adminDifficulty').value = recipe.difficulty || 'Trung bình';
+        document.getElementById('adminServings').value = recipe.servings || 4;
+
+        var imgUrl = recipe.image || recipe.imageUrl || '';
+        if (imgUrl) {
+          document.getElementById('imagePreviewImg').src = typeof getImageUrl === 'function' ? getImageUrl(imgUrl) : imgUrl;
+          document.getElementById('imagePreview').style.display = 'block';
+        }
+
+        var ingList = document.getElementById('adminIngList');
+        ingList.innerHTML = '';
+        if (Array.isArray(recipe.ingredients) && recipe.ingredients.length > 0) {
+          recipe.ingredients.forEach(function (ing) {
+            if (typeof ing === 'string') addIngRow({ name: ing });
+            else addIngRow(ing);
+          });
+        } else {
+          addIngRow();
+        }
+        if (window.CookMateNutritionForm) {
+          CookMateNutritionForm.recalculate();
+        }
+
+        var stepList = document.getElementById('adminStepList');
+        stepList.innerHTML = '';
+        if (Array.isArray(recipe.steps) && recipe.steps.length > 0) {
+          recipe.steps.forEach(function (s) {
+            if (typeof s === 'string') addStepRow(s);
+            else addStepRow(s.description);
+          });
+        } else {
+          addStepRow();
+        }
+      }
+
+      function loadRecipeData(id) {
+        var recipe = CookMateStorage.getRecipeById(id, true);
+        var needsDetailFetch = !recipe ||
+          !Array.isArray(recipe.ingredients) ||
+          (recipe.ingredients.length > 0 && (
+            recipe.ingredients[0].per100 === undefined ||
+            recipe.ingredients[0].nutritionStatus === undefined
+          ));
+
+        if (needsDetailFetch && CookMateStorage.fetchRecipeDetail) {
+          CookMateStorage.fetchRecipeDetail(id, false, true).then(function (fresh) {
+            hydrateAdminRecipeForm(fresh || recipe);
+          }).catch(function () {
+            CookMateStorage.fetchRecipeDetail(id, false, false).then(function (freshPub) {
+              hydrateAdminRecipeForm(freshPub || recipe);
+            }).catch(function () {
+              hydrateAdminRecipeForm(recipe);
+            });
+          });
+          return;
+        }
+
+        hydrateAdminRecipeForm(recipe);
+      }
+
+      function handleFormSubmit(e) {
+        e.preventDefault();
+
+        var nameInput = document.getElementById('adminRecipeName');
+        var name = nameInput ? nameInput.value.trim() : '';
+        var nameErr = document.getElementById('nameError');
+
+        if (!name) {
+          if (nameErr) nameErr.style.display = 'block';
+          if (nameInput) nameInput.focus();
+          return;
+        }
+        if (nameErr) nameErr.style.display = 'none';
+
+        var desc = document.getElementById('adminRecipeDesc').value.trim();
+        var catId = document.getElementById('adminRecipeCategory').value;
+        var occasion = document.getElementById('adminRecipeOccasion').value;
+        var image = document.getElementById('adminRecipeImage').value.trim();
+        var prepTime = parseInt(document.getElementById('adminPrepTime').value, 10) || 15;
+        var cookTime = parseInt(document.getElementById('adminCookTime').value, 10) || 30;
+        var difficulty = document.getElementById('adminDifficulty').value || 'Trung bình';
+        var servings = parseInt(document.getElementById('adminServings').value, 10) || 4;
+
+        if (!selectedImageFile && !image) {
+          showImageError('Vui lòng cung cấp URL ảnh hoặc tải ảnh từ thiết bị.');
+          document.getElementById('recipeImageError').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        if (!selectedImageFile && urlImageLoadError) {
+          showImageError('URL hình ảnh không hợp lệ hoặc không thể tải ảnh.');
+          document.getElementById('recipeImageError').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        showImageError('');
+
+        if (window.CookMateNutritionForm && !CookMateNutritionForm.validateNoDuplicates('#adminIngList')) {
+          return;
+        }
+
+        // Collect ingredients (preserve ingredientId & blank amount '' — never fake 0)
+        var ingredients = [];
+        if (window.CookMateNutritionForm) {
+          ingredients = CookMateNutritionForm.collectIngredients('#adminIngList');
+        } else {
+          document.querySelectorAll('#adminIngList .ingredient-row, #adminIngList .ing-item-row').forEach(function (row) {
+            var nameEl = row.querySelector('.ingredient-name') || row.querySelector('.ing-name');
+            var amtEl = row.querySelector('.ingredient-amount') || row.querySelector('.ing-amt');
+            var unitEl = row.querySelector('.ingredient-unit') || row.querySelector('.ing-unit');
+            var n = nameEl ? nameEl.value.trim() : '';
+            var rawAmt = amtEl ? amtEl.value.trim() : '';
+            var parsedAmt = rawAmt !== '' ? parseFloat(rawAmt.replace(',', '.')) : '';
+            var a = (parsedAmt !== '' && !isNaN(parsedAmt) && isFinite(parsedAmt)) ? parsedAmt : '';
+            var u = unitEl ? unitEl.value.trim() : '';
+            var rawId = row.getAttribute('data-ingredient-id');
+            var ingId = (rawId && !isNaN(Number(rawId)) && Number(rawId) > 0) ? Math.floor(Number(rawId)) : null;
+            if (n) {
+              ingredients.push({ ingredientId: ingId, name: n, amount: a, unit: u });
+            }
+          });
+        }
+
+        if (ingredients.length === 0) {
+          if (typeof CookMateUI !== 'undefined') CookMateUI.showToast('Vui lòng thêm ít nhất 1 nguyên liệu', 'warning');
+          return;
+        }
+
+        // Collect steps
+        var steps = [];
+        document.querySelectorAll('#adminStepList .step-card, #adminStepList .step-item-row').forEach(function (row, idx) {
+          var dEl = row.querySelector('.step-desc');
+          var d = dEl ? dEl.value.trim() : '';
+          if (d) {
+            steps.push({ step: idx + 1, description: d });
+          }
+        });
+
+        var currentUser = CookMateStorage.getCurrentUser();
+
+        // Anti-double-click prevention
+        var submitBtn = document.getElementById('saveRecipeBtn');
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang lưu...</span>';
+        }
+
+        var data = {
+          title: name,
+          slug: typeof slugify === 'function' ? slugify(name) : name.toLowerCase().replace(/\s+/g, '-'),
+          description: desc,
+          categoryId: parseInt(catId, 10) || catId,
+          category: catId,
+          occasion: occasion || null,
+          image: selectedImageFile ? '' : image,
+          imageUrl: selectedImageFile ? '' : image,
+          imageFile: selectedImageFile || null,
+          prepTime: prepTime,
+          cookTime: cookTime,
+          difficulty: difficulty,
+          servings: servings,
+          ingredients: ingredients,
+          steps: steps,
+          authorId: currentUser.id,
+          authorName: currentUser.name,
+          status: 'approved',
+          approvedAt: new Date().toISOString(),
+          approvedBy: currentUser.name,
+          rejectionReason: null,
+          views: 120,
+          rating: 5.0,
+          isNew: true
+        };
+
+        var savePromise = (isEdit && editId)
+          ? CookMateStorage.updateRecipe(editId, data)
+          : CookMateStorage.addRecipe(data);
+
+        Promise.resolve(savePromise).then(function () {
+          CookMateUI.showToast(
+            (isEdit && editId)
+              ? 'Đã cập nhật công thức thành công!'
+              : 'Đã thêm và xuất bản công thức công khai ngay!',
+            'success'
+          );
+          setTimeout(function () {
+            window.location.href = 'recipes.html';
+          }, 700);
+        }).catch(function (err) {
+          CookMateUI.showToast((err && err.message) || 'Không thể lưu công thức. Vui lòng thử lại.', 'error');
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = (isEdit && editId)
+              ? '<i class="fa-solid fa-save"></i> <span>Lưu thay đổi</span>'
+              : '<i class="fa-solid fa-plus"></i> <span>Thêm công thức</span>';
+          }
+        });
+      }
+    })();
   </script>
 </body>
 </html>

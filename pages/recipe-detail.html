@@ -160,6 +160,9 @@
       } else if (r.status === 'rejected') {
         statusNoticeHtml = '<div class="alert alert-danger mb-6" style="background:#FFF1F2; border:1px solid #FECDD3; border-radius:12px; padding:16px 20px; color:#9F1239;"><div class="flex items-center gap-3"><i class="fa-solid fa-triangle-exclamation text-lg"></i><div><strong>Công thức bị từ chối duyệt:</strong> ' + escapeHtml(r.rejectionReason || 'Chưa đạt tiêu chuẩn.') + '</div></div></div>';
       }
+      if (r.clarificationNote) {
+        statusNoticeHtml += '<div class="clarification-banner-box mb-6"><strong><i class="fa-solid fa-comment-dots"></i> Yêu cầu bổ sung / làm rõ từ Quản trị viên:</strong><p>' + escapeHtml(r.clarificationNote) + '</p></div>';
+      }
 
       var html = `
         ${statusNoticeHtml}
@@ -308,34 +311,7 @@
               </div>
             </div>
 
-            <!-- Calo nổi bật -->
-            <div class="nutrition-calories-box">
-              <div class="calories-box-inner">
-                <i class="fa-solid fa-fire-flame-curved calories-icon"></i>
-                <span class="calories-num">${r.nutrition ? r.nutrition.calories : 0}</span>
-                <span class="calories-unit">kcal / khẩu phần</span>
-              </div>
-            </div>
-
-            <!-- 4 Chỉ số dinh dưỡng chính -->
-            <div class="nutrition-macro-grid">
-              <div class="macro-item">
-                <span class="macro-name">Chất đạm (Protein)</span>
-                <span class="macro-val">${r.nutrition ? r.nutrition.protein : 0}g</span>
-              </div>
-              <div class="macro-item">
-                <span class="macro-name">Chất béo (Fat)</span>
-                <span class="macro-val">${r.nutrition ? r.nutrition.fat : 0}g</span>
-              </div>
-              <div class="macro-item">
-                <span class="macro-name">Tinh bột (Carbs)</span>
-                <span class="macro-val">${r.nutrition ? r.nutrition.carbs : 0}g</span>
-              </div>
-              <div class="macro-item">
-                <span class="macro-name">Chất xơ (Fiber)</span>
-                <span class="macro-val">${r.nutrition ? r.nutrition.fiber : 0}g</span>
-              </div>
-            </div>
+            ${renderNutritionBodyHTML(r)}
 
             <!-- Disclaimer -->
             <div class="nutrition-disclaimer">
@@ -412,6 +388,184 @@
       updateFavoriteButtonState();
     }
 
+    function hasFiniteNutritionVal(val) {
+      if (val === null || val === undefined || val === '') return false;
+      var num = Number(val);
+      return !isNaN(num) && isFinite(num);
+    }
+
+    function formatMacroDisplay(val) {
+      if (!hasFiniteNutritionVal(val)) return null;
+      var num = Math.round(Number(val) * 100) / 100;
+      return num + 'g';
+    }
+
+    function formatCaloriesDisplay(val) {
+      if (!hasFiniteNutritionVal(val)) return null;
+      return String(Math.round(Number(val)));
+    }
+
+    function renderNutritionNoticeHTML(r) {
+      var nutr = r.nutrition || {};
+      var status = r.nutritionStatus || '';
+      var missingMeta = r.nutritionMissing || {};
+      var fieldLabels = {
+        calories: 'Calo',
+        protein: 'Chất đạm (Protein)',
+        fat: 'Chất béo (Fat)',
+        carbs: 'Tinh bột (Carbs)',
+        fiber: 'Chất xơ (Fiber)'
+      };
+
+      var allMissing = !hasFiniteNutritionVal(nutr.calories) &&
+        !hasFiniteNutritionVal(nutr.protein) &&
+        !hasFiniteNutritionVal(nutr.fat) &&
+        !hasFiniteNutritionVal(nutr.carbs) &&
+        !hasFiniteNutritionVal(nutr.fiber);
+
+      if (!status && allMissing) {
+        status = 'missing';
+      }
+
+      var notices = [];
+      if (status === 'missing') {
+        var missingDetails = [];
+        if (Array.isArray(missingMeta.unsupportedUnits) && missingMeta.unsupportedUnits.length > 0) {
+          var unitLabels = missingMeta.unsupportedUnits.map(function(u) {
+            return typeof u === 'string' ? u : ((u.name || '') + (u.unit ? ' (' + u.unit + ')' : ''));
+          }).filter(Boolean);
+          if (unitLabels.length > 0) missingDetails.push('Đơn vị chưa hỗ trợ quy đổi: ' + unitLabels.join(', '));
+        }
+        if (Array.isArray(missingMeta.unlinkedIngredients) && missingMeta.unlinkedIngredients.length > 0) {
+          var unlinkedLabels = missingMeta.unlinkedIngredients.map(function(u) {
+            return typeof u === 'string' ? u : (u.name || '');
+          }).filter(Boolean);
+          if (unlinkedLabels.length > 0) missingDetails.push('Nguyên liệu chưa có dữ liệu: ' + unlinkedLabels.join(', '));
+        }
+        notices.push(
+          '<div class="nutrition-status-notice nutrition-status-notice--missing">' +
+            '<i class="fa-solid fa-circle-info"></i>' +
+            '<div>' +
+              '<strong>Chưa có dữ liệu dinh dưỡng đầy đủ</strong>' +
+              '<p>Dữ liệu dinh dưỡng chưa đầy đủ hoặc nguyên liệu đang chờ tra cứu / xác thực.' +
+              (missingDetails.length ? ' (' + escapeHtml(missingDetails.join(' • ')) + ')' : '') + '</p>' +
+            '</div>' +
+          '</div>'
+        );
+      } else if (status === 'partial') {
+        var missingFields = Array.isArray(missingMeta.missingFields) ? missingMeta.missingFields : [];
+        if (missingFields.length === 0) {
+          ['calories', 'protein', 'fat', 'carbs', 'fiber'].forEach(function(k) {
+            if (!hasFiniteNutritionVal(nutr[k])) missingFields.push(k);
+          });
+        }
+        var fieldNames = missingFields.map(function(f) { return fieldLabels[f] || f; });
+        var extraParts = [];
+        if (fieldNames.length > 0) {
+          extraParts.push('Thiếu dữ liệu: ' + fieldNames.join(', '));
+        }
+        if (Array.isArray(missingMeta.unsupportedUnits) && missingMeta.unsupportedUnits.length > 0) {
+          var unsupNames = missingMeta.unsupportedUnits.map(function(u) {
+            return typeof u === 'string' ? u : ((u.name || '') + (u.unit ? ' (' + u.unit + ')' : ''));
+          }).filter(Boolean);
+          if (unsupNames.length > 0) extraParts.push('Đơn vị chưa hỗ trợ quy đổi: ' + unsupNames.join(', '));
+        }
+        if (Array.isArray(missingMeta.unverifiedIngredients) && missingMeta.unverifiedIngredients.length > 0) {
+          var unvNames = missingMeta.unverifiedIngredients.map(function(u) {
+            return typeof u === 'string' ? u : (u.name || '');
+          }).filter(Boolean);
+          if (unvNames.length > 0) extraParts.push('Nguyên liệu AI chờ xác thực: ' + unvNames.join(', '));
+        }
+        notices.push(
+          '<div class="nutrition-status-notice nutrition-status-notice--partial">' +
+            '<i class="fa-solid fa-triangle-exclamation"></i>' +
+            '<div>' +
+              '<strong>Dữ liệu dinh dưỡng một phần</strong>' +
+              '<p>' + escapeHtml(extraParts.length ? extraParts.join(' • ') : 'Một số chỉ số dinh dưỡng chưa đủ dữ liệu để tính chính xác.') + '</p>' +
+            '</div>' +
+          '</div>'
+        );
+      } else if (status === 'unverified') {
+        var unverifiedList = Array.isArray(missingMeta.unverifiedIngredients)
+          ? missingMeta.unverifiedIngredients.map(function(u) { return typeof u === 'string' ? u : (u.name || ''); }).filter(Boolean)
+          : [];
+        notices.push(
+          '<div class="nutrition-status-notice nutrition-status-notice--unverified">' +
+            '<i class="fa-solid fa-wand-magic-sparkles"></i>' +
+            '<div>' +
+              '<strong>Dữ liệu đang chờ xác thực</strong>' +
+              '<p>Một số nguyên liệu sử dụng dữ liệu AI đang chờ Admin xác thực.' +
+              (unverifiedList.length ? ' (' + escapeHtml(unverifiedList.join(', ')) + ')' : '') + '</p>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+      return notices.join('');
+    }
+
+    function renderNutritionScaledSummaryText(r) {
+      var nutr = r.nutrition || {};
+      var servings = currentServings || baseServings || 1;
+      if (servings <= 1 && servings === baseServings) return '';
+      var calText = hasFiniteNutritionVal(nutr.calories)
+        ? (Math.round(Number(nutr.calories) * servings) + ' kcal')
+        : 'Chưa có dữ liệu';
+      var proText = hasFiniteNutritionVal(nutr.protein)
+        ? (Math.round(Number(nutr.protein) * servings * 10) / 10 + 'g Đạm')
+        : 'Đạm: Thiếu';
+      return '<div class="nutrition-scaled-total" id="nutritionScaledTotal">' +
+        '<i class="fa-solid fa-calculator"></i> Tổng ước tính cho <strong>' + servings + ' khẩu phần</strong>: ' +
+        '<span>' + calText + ' • ' + proText + '</span>' +
+      '</div>';
+    }
+
+    function renderNutritionBodyHTML(r) {
+      var nutr = r.nutrition || {};
+      var calDisplay = formatCaloriesDisplay(nutr.calories);
+      var macros = [
+        { key: 'protein', label: 'Chất đạm (Protein)' },
+        { key: 'fat', label: 'Chất béo (Fat)' },
+        { key: 'carbs', label: 'Tinh bột (Carbs)' },
+        { key: 'fiber', label: 'Chất xơ (Fiber)' }
+      ];
+
+      var calHtml = calDisplay !== null
+        ? `<span class="calories-num">${calDisplay}</span><span class="calories-unit">kcal / khẩu phần</span>`
+        : `<span class="calories-num calories-num--missing">Chưa có dữ liệu</span><span class="calories-unit">kcal / khẩu phần</span>`;
+
+      var macrosHtml = macros.map(function(m) {
+        var formatted = formatMacroDisplay(nutr[m.key]);
+        if (formatted !== null) {
+          return `
+            <div class="macro-item">
+              <span class="macro-name">${m.label}</span>
+              <span class="macro-val">${formatted}</span>
+            </div>
+          `;
+        }
+        return `
+          <div class="macro-item macro-item--missing">
+            <span class="macro-name">${m.label}</span>
+            <span class="macro-val macro-val--missing">Thiếu</span>
+          </div>
+        `;
+      }).join('');
+
+      return `
+        ${renderNutritionNoticeHTML(r)}
+        <div class="nutrition-calories-box">
+          <div class="calories-box-inner">
+            <i class="fa-solid fa-fire-flame-curved calories-icon"></i>
+            ${calHtml}
+          </div>
+        </div>
+        <div class="nutrition-macro-grid">
+          ${macrosHtml}
+        </div>
+        <div id="nutritionScaledTotalWrap">${renderNutritionScaledSummaryText(r)}</div>
+      `;
+    }
+
     // Co giãn khẩu phần tự động
     function adjustServings(delta) {
       var next = currentServings + delta;
@@ -426,6 +580,11 @@
       var list = document.getElementById('ingredientsList');
       if (list) list.innerHTML = renderIngredientsHTML();
 
+      var scaledWrap = document.getElementById('nutritionScaledTotalWrap');
+      if (scaledWrap && currentRecipe) {
+        scaledWrap.innerHTML = renderNutritionScaledSummaryText(currentRecipe);
+      }
+
       CookMateUI.showToast('Đã tính lại nguyên liệu cho ' + currentServings + ' người', 'info', 1500);
     }
 
@@ -435,13 +594,23 @@
       var ratio = currentServings / baseServings;
 
       return currentRecipe.ingredients.map(function(ing) {
-        var scaledAmount = ing.amount ? roundSmart(ing.amount * ratio) : null;
-        var displayAmount = scaledAmount !== null ? formatFraction(scaledAmount) : '';
+        var rawNum = (ing.quantity !== null && ing.quantity !== undefined && ing.quantity !== '')
+          ? Number(ing.quantity)
+          : (hasFiniteNutritionVal(ing.amount) ? Number(ing.amount) : NaN);
+        var scaledAmount = (!isNaN(rawNum) && isFinite(rawNum) && rawNum > 0) ? roundSmart(rawNum * ratio) : null;
+        var displayAmount = scaledAmount !== null ? formatFraction(scaledAmount) : (ing.amount ? escapeHtml(String(ing.amount)) : '');
+
+        var ingBadge = '';
+        if (ing.nutritionStatus === 'pending_verification') {
+          ingBadge = ' <span class="ingredient-row__badge ingredient-row__badge--pending" title="Dữ liệu AI đang chờ Admin xác thực">AI chờ duyệt</span>';
+        } else if (ing.unitStatus === 'unsupported') {
+          ingBadge = ' <span class="ingredient-row__badge ingredient-row__badge--unit" title="Đơn vị chưa hỗ trợ tính dinh dưỡng tự động">Đơn vị chưa quy đổi</span>';
+        }
 
         return `
           <div class="ingredient-row">
             <span class="ingredient-name">
-              <i class="fa-solid fa-circle-check"></i> ${escapeHtml(ing.name)}
+              <i class="fa-solid fa-circle-check"></i> ${escapeHtml(ing.name)}${ingBadge}
             </span>
             <span class="ingredient-qty">
               <strong>${displayAmount}</strong> ${escapeHtml(ing.unit || '')}
