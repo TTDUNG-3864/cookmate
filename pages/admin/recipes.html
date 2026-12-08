@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý Công thức | CookMate Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="../../assets/css/variables.css">
+  <link rel="stylesheet" href="../../assets/css/reset.css">
+  <link rel="stylesheet" href="../../assets/css/base.css">
+  <link rel="stylesheet" href="../../assets/css/layout.css">
+  <link rel="stylesheet" href="../../assets/css/components.css">
+  <link rel="stylesheet" href="../../assets/css/pages.css">
+  <link rel="stylesheet" href="../../assets/css/admin.css">
+  <link rel="stylesheet" href="../../assets/css/responsive.css">
+  <script src="../../assets/js/admin-guard.js"></script>
+  <script>
+    (function() {
+      var isClosed = sessionStorage.getItem('cookmate_sidebar_closed') === 'true' ||
+                     sessionStorage.getItem('cookmate_sidebar_collapsed') === 'true';
+      if (isClosed && window.innerWidth >= 1024) {
+        document.documentElement.classList.add('sidebar-is-closed');
+      }
+    })();
+  </script>
+</head>
+<body data-admin-page="recipes">
+
+  <div class="admin-layout">
+    
+    <!-- Sidebar -->
+    <aside class="admin-sidebar" id="adminSidebar">
+      <div class="admin-sidebar__header">
+        <a href="index.html" class="admin-sidebar__logo">
+          <i class="fa-solid fa-utensils"></i>
+          <span>CookMate</span>
+        </a>
+        <span class="admin-sidebar__badge">Admin</span>
+        <button class="admin-sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Đóng menu sidebar" title="Đóng menu sidebar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <nav class="admin-sidebar__nav">
+        <!-- Nút Xem website CookMate ở đầu Sidebar -->
+        <div class="admin-sidebar__top-action">
+          <a href="../../index.html" class="admin-sidebar__link admin-sidebar__link--website" id="btnViewWebsite" data-tooltip="Xem website CookMate" title="Xem website CookMate">
+            <i class="fa-solid fa-globe"></i>
+            <span>Xem website CookMate</span>
+          </a>
+        </div>
+        <div class="admin-sidebar__divider"></div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Hệ thống</div>
+          <a href="index.html" class="admin-sidebar__link" data-tooltip="Tổng quan" title="Tổng quan">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Tổng quan</span>
+          </a>
+          <a href="statistics.html" class="admin-sidebar__link" data-tooltip="Thống kê & Báo cáo" title="Thống kê & Báo cáo">
+            <i class="fa-solid fa-chart-line"></i>
+            <span>Thống kê & Báo cáo</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Kiểm duyệt & Biên tập</div>
+          <a href="approve-recipes.html" class="admin-sidebar__link" data-tooltip="Duyệt công thức" title="Duyệt công thức">
+            <i class="fa-solid fa-clipboard-check"></i>
+            <span>Duyệt công thức</span>
+            <span class="badge badge-warning text-xs ml-auto" id="sidebarPendingBadge" style="display:none">0</span>
+          </a>
+          <a href="recipe-form.html" class="admin-sidebar__link" data-tooltip="Thêm công thức" title="Thêm công thức">
+            <i class="fa-solid fa-circle-plus"></i>
+            <span>Thêm công thức</span>
+          </a>
+          <a href="recipes.html" class="admin-sidebar__link active" data-tooltip="Quản lý Công thức" title="Quản lý Công thức">
+            <i class="fa-solid fa-book-open"></i>
+            <span>Quản lý Công thức</span>
+          </a>
+          <a href="categories.html" class="admin-sidebar__link" data-tooltip="Quản lý Danh mục" title="Quản lý Danh mục">
+            <i class="fa-solid fa-layer-group"></i>
+            <span>Quản lý Danh mục</span>
+          </a>
+          <a href="ingredients.html" class="admin-sidebar__link" data-tooltip="Quản lý Nguyên liệu" title="Quản lý Nguyên liệu">
+            <i class="fa-solid fa-carrot"></i>
+            <span>Quản lý Nguyên liệu</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Người dùng & Tương tác</div>
+          <a href="accounts.html" class="admin-sidebar__link" data-tooltip="Quản lý Tài khoản" title="Quản lý Tài khoản">
+            <i class="fa-solid fa-users"></i>
+            <span>Quản lý Tài khoản</span>
+          </a>
+          <a href="comments.html" class="admin-sidebar__link" data-tooltip="Quản lý Bình luận" title="Quản lý Bình luận">
+            <i class="fa-solid fa-comments"></i>
+            <span>Quản lý Bình luận</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="admin-sidebar__footer">
+        <div class="admin-sidebar__user">
+          <div class="user-avatar" id="adminUserAvatar">A</div>
+          <div>
+            <div class="admin-sidebar__user-name" id="adminUserName">Admin</div>
+            <div class="admin-sidebar__user-role">Quản trị viên</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="admin-sidebar__backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Main Content -->
+    <main class="admin-main">
+      <header class="admin-header">
+        <h1 class="admin-header__title">Quản lý Công thức nấu ăn</h1>
+        <div class="admin-header__actions">
+          <a href="recipe-form.html" class="btn btn-primary btn-sm">
+            <i class="fa-solid fa-plus"></i> Thêm công thức
+          </a>
+        </div>
+      </header>
+
+      <div class="admin-content">
+        
+        <div class="admin-card">
+          <div class="admin-card__header flex-wrap gap-3">
+            <div class="flex items-center gap-3 flex-1 min-w-[240px]">
+              <div class="search-input-wrapper w-full">
+                <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                <input type="text" id="recipeSearchInput" class="search-input" placeholder="Tìm theo tên công thức..." oninput="handleSearchRecipe()">
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <select id="statusFilter" class="form-select form-select-sm" onchange="renderRecipeTable()">
+                <option value="all">Tất cả trạng thái</option>
+                <option value="approved">Đã duyệt (Công khai)</option>
+                <option value="rejected">Bị từ chối</option>
+              </select>
+              <select id="categoryFilter" class="form-select form-select-sm" onchange="renderRecipeTable()">
+                <option value="all">Tất cả danh mục</option>
+              </select>
+              <span class="text-xs text-secondary ml-2">Tổng: <strong id="totalRecipesCount">0</strong></span>
+            </div>
+          </div>
+
+          <div class="admin-card__body admin-card__body--flush">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Ảnh</th>
+                    <th>Tên món ăn</th>
+                    <th>Danh mục</th>
+                    <th>Trạng thái</th>
+                    <th>Độ khó</th>
+                    <th>Lượt xem</th>
+                    <th class="text-right">Hành động</th>
+                  </tr>
+                </thead>
+                <tbody id="recipeTableBody">
+                  <!-- Populated by JS -->
+                </tbody>
+              </table>
+            </div>
+            <div id="adminRecipesPagination" class="p-4"></div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="../../assets/js/utils.js"></script>
+  <script src="../../assets/js/data/categories.js"></script>
+  <script src="../../assets/js/data/ingredients.js"></script>
+  <script src="../../assets/js/data/users.js"></script>
+  <script src="../../assets/js/data/recipes.js"></script>
+  <script src="../../assets/js/storage.js"></script>
+  <script src="../../assets/js/components.js"></script>
+  <script src="../../assets/js/navigation.js"></script>
+  <script src="../../assets/js/app.js"></script>
+  <script src="../../assets/js/admin-shell.js"></script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      if (!checkAdminAuth()) return;
+
+      setupSidebar();
+      populateCategorySelect();
+      renderRecipeTable();
+      updatePendingBadge();
+    });
+
+    function checkAdminAuth() {
+      if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
+        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/recipes.html');
+        return false;
+      }
+      var user = CookMateStorage.getCurrentUser();
+      if (!user || user.role !== 'admin') {
+        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/recipes.html');
+        return false;
+      }
+      var nameEl = document.getElementById('adminUserName');
+      var avatarEl = document.getElementById('adminUserAvatar');
+      if (nameEl) nameEl.textContent = user.name;
+      if (avatarEl) avatarEl.textContent = user.name.charAt(0).toUpperCase();
+      return true;
+    }
+
+    function setupSidebar() {
+      // Quản lý đồng bộ bởi AdminShell (assets/js/admin-shell.js)
+    }
+
+    function updatePendingBadge() {
+      var sideBadge = document.getElementById('sidebarPendingBadge');
+      if (sideBadge && CookMateStorage.getPendingRecipes) {
+        var count = CookMateStorage.getPendingRecipes().length;
+        sideBadge.textContent = count;
+        sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+      }
+    }
+
+    function populateCategorySelect() {
+      var select = document.getElementById('categoryFilter');
+      if (!select) return;
+      var cats = CookMateStorage.getAllCategories();
+      cats.forEach(function(c) {
+        var opt = document.createElement('option');
+        opt.value = c.id;
+        opt.textContent = c.name;
+        select.appendChild(opt);
+      });
+    }
+
+    function handleSearchRecipe() {
+      renderRecipeTable();
+    }
+
+    function renderRecipeTable() {
+      var tbody = document.getElementById('recipeTableBody');
+      var searchInput = document.getElementById('recipeSearchInput');
+      var catFilter = document.getElementById('categoryFilter');
+      var statusFilter = document.getElementById('statusFilter');
+      var countEl = document.getElementById('totalRecipesCount');
+      if (!tbody) return;
+
+      var keyword = searchInput ? searchInput.value.toLowerCase().trim() : '';
+      var catVal = catFilter ? catFilter.value : 'all';
+      var statusVal = statusFilter ? statusFilter.value : 'all';
+
+      // IMPORTANT: Pending recipes belong exclusively to approve-recipes.html; recipes.html only shows approved & rejected recipes
+      var all = CookMateStorage.getManagedRecipes
+        ? CookMateStorage.getManagedRecipes()
+        : (CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true));
+      
+      var recipes = all.filter(function(r) {
+        return String(r.status || 'approved').toLowerCase() !== 'pending';
+      });
+
+      if (keyword) {
+        recipes = recipes.filter(function(r) {
+          var t = (r.title || r.name || '').toLowerCase();
+          return t.includes(keyword);
+        });
+      }
+
+      if (catVal !== 'all') {
+        var cid = parseInt(catVal, 10);
+        recipes = recipes.filter(function(r) { return r.categoryId === cid || r.categoryId == catVal; });
+      }
+
+      if (statusVal !== 'all') {
+        recipes = recipes.filter(function(r) {
+          var st = r.status || 'approved';
+          return st === statusVal;
+        });
+      }
+
+      var pagEl = document.getElementById('adminRecipesPagination');
+      if (countEl) countEl.textContent = recipes.length;
+
+      if (recipes.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center py-6 text-secondary">Không tìm thấy công thức nào phù hợp.</td></tr>';
+        if (pagEl) pagEl.innerHTML = '';
+        return;
+      }
+
+      var categories = CookMateStorage.getAllCategories();
+      var filterKey = keyword + '|' + catVal + '|' + statusVal;
+      if (window._adminRecFilterKey !== filterKey) {
+        window._adminRecFilterKey = filterKey;
+        window._adminRecPage = 1;
+      }
+      var perPage = 20;
+      var totalPages = Math.ceil(recipes.length / perPage);
+      var curPage = Math.max(1, Math.min(totalPages, window._adminRecPage || 1));
+      var offset = (curPage - 1) * perPage;
+      var pagedRecipes = recipes.slice(offset, offset + perPage);
+
+      tbody.innerHTML = pagedRecipes.map(function(r, index) {
+        var cat = categories.find(function(c) { return c.id === r.categoryId || c.id == r.categoryId; });
+        var status = r.status || 'approved';
+
+        var statusBadge = '';
+        if (status === 'approved') {
+          statusBadge = '<span class="badge badge-success text-xs"><i class="fa-solid fa-check mr-1"></i> Đã duyệt</span>';
+        } else if (status === 'pending') {
+          statusBadge = '<span class="badge badge-warning text-xs"><i class="fa-solid fa-clock mr-1"></i> Chờ duyệt</span>';
+        } else if (status === 'rejected') {
+          statusBadge = '<span class="badge badge-danger text-xs" title="' + escapeHtml(r.rejectionReason || '') + '"><i class="fa-solid fa-xmark mr-1"></i> Bị từ chối</span>';
+        }
+
+        var rowImg = typeof getImageUrl === 'function' ? getImageUrl(r.image || r.imageUrl, typeof getCategoryFallbackImage === 'function' ? getCategoryFallbackImage(r.categoryId) : '../../assets/images/categories/mon-chinh.svg') : (r.image || r.imageUrl || '../../assets/images/categories/mon-chinh.svg');
+
+        return `
+          <tr id="admin-recipe-row-${r.id}">
+            <td>${offset + index + 1}</td>
+            <td>
+              <img src="${escapeHtml(rowImg)}" alt="" style="width: 44px; height: 44px; border-radius: 8px; object-fit: cover;" onerror="handleImageError(this, '${escapeHtml(String(r.categoryId || ''))}')">
+            </td>
+            <td>
+              <strong>${escapeHtml(r.title || r.name)}</strong>
+              ${r.isFeatured ? '<span class="badge badge-primary text-[10px] ml-1">Nổi bật</span>' : ''}
+              ${r.isNew ? '<span class="badge badge-success text-[10px] ml-1">Mới</span>' : ''}
+            </td>
+            <td>${cat ? escapeHtml(cat.name) : '-'}</td>
+            <td>${statusBadge}</td>
+            <td>
+              <span class="badge ${r.difficulty === 'Dễ' ? 'badge-success' : (r.difficulty === 'Khó' ? 'badge-danger' : 'badge-warning')} text-xs">
+                ${escapeHtml(r.difficulty || 'Dễ')}
+              </span>
+            </td>
+            <td class="text-xs text-secondary">${formatNumber(r.views || 0)}</td>
+            <td class="text-right">
+              <div class="flex items-center justify-end gap-1">
+                ${status === 'pending' ? `
+                  <a href="approve-recipes.html" class="btn btn-ghost btn-sm text-warning" title="Sang hàng đợi duyệt">
+                    <i class="fa-solid fa-clipboard-check"></i>
+                  </a>
+                ` : ''}
+                <a href="../recipe-detail.html?id=${r.id}" class="btn btn-ghost btn-sm" title="Xem trên web" target="_blank">
+                  <i class="fa-solid fa-arrow-up-right-from-square text-primary"></i>
+                </a>
+                <button type="button" class="btn btn-ghost btn-sm text-danger btn-delete-recipe"
+                        onclick="openDeleteRecipeModal(${r.id})"
+                        title="Xóa công thức"
+                        data-tooltip="Xóa công thức"
+                        aria-label="Xóa công thức"
+                        data-recipe-id="${r.id}">
+                  <i class="fa-solid fa-trash-can"></i>
+                </button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      if (pagEl && typeof CookMateUI !== 'undefined') {
+        window.goToAdminRecipePage = function(p) {
+          window._adminRecPage = p;
+          renderRecipeTable();
+        };
+        pagEl.innerHTML = CookMateUI.createPagination(curPage, totalPages, 'goToAdminRecipePage');
+      }
+    }
+
+    window.openDeleteRecipeModal = function(recipeId) {
+      var all = CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true);
+      var target = all.find(function(item) { return String(item.id) === String(recipeId); });
+      var recipeTitle = (target && (target.title || target.name)) || ('#' + recipeId);
+
+      if (typeof CookMateUI === 'undefined' || typeof CookMateUI.showModal !== 'function') return;
+
+      var modalRef = CookMateUI.showModal({
+        title: 'Xác nhận xóa công thức',
+        content:
+          '<p style="margin:0;font-size:15px;line-height:1.6;color:#374151;">' +
+            'Bạn có chắc chắn muốn xóa công thức <strong>' + escapeHtml(recipeTitle) + '</strong> không? ' +
+            'Thao tác này sẽ khiến công thức không còn xuất hiện trên CookMate.' +
+          '</p>',
+        footer:
+          '<button type="button" class="btn btn-secondary" id="cancelDeleteRecipeBtn">Hủy</button>' +
+          '<button type="button" class="btn btn-danger" id="confirmDeleteRecipeBtn">' +
+            '<i class="fa-solid fa-trash-can"></i> <span>Xác nhận xóa</span>' +
+          '</button>',
+        size: 'small'
+      });
+
+      var modalEl = modalRef.modal;
+      var cancelBtn = modalEl.querySelector('#cancelDeleteRecipeBtn');
+      var confirmBtn = modalEl.querySelector('#confirmDeleteRecipeBtn');
+
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', function() {
+          modalRef.close();
+        });
+      }
+
+      if (confirmBtn) {
+        confirmBtn.addEventListener('click', function() {
+          confirmBtn.disabled = true;
+          confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang xóa...</span>';
+
+          CookMateStorage.adminDeleteRecipe(recipeId).then(function() {
+            modalRef.close();
+            renderRecipeTable();
+            updatePendingBadge();
+            CookMateUI.showToast('Đã xóa công thức thành công', 'success');
+          }).catch(function(err) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = '<i class="fa-solid fa-trash-can"></i> <span>Xác nhận xóa</span>';
+            CookMateUI.showToast((err && err.message) || 'Không thể xóa công thức.', 'error');
+          });
+        });
+      }
+    };
+
+  </script>
+</body>
+</html>

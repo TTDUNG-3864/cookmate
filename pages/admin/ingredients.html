@@ -1,0 +1,1264 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý Nguyên liệu &amp; Dinh dưỡng | CookMate Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="../../assets/css/variables.css">
+  <link rel="stylesheet" href="../../assets/css/reset.css">
+  <link rel="stylesheet" href="../../assets/css/base.css">
+  <link rel="stylesheet" href="../../assets/css/layout.css">
+  <link rel="stylesheet" href="../../assets/css/components.css">
+  <link rel="stylesheet" href="../../assets/css/pages.css">
+  <link rel="stylesheet" href="../../assets/css/admin.css">
+  <link rel="stylesheet" href="../../assets/css/responsive.css">
+  <script src="../../assets/js/admin-guard.js"></script>
+  <script>
+    (function() {
+      var isClosed = sessionStorage.getItem('cookmate_sidebar_closed') === 'true' ||
+                     sessionStorage.getItem('cookmate_sidebar_collapsed') === 'true';
+      if (isClosed && window.innerWidth >= 1024) {
+        document.documentElement.classList.add('sidebar-is-closed');
+      }
+    })();
+  </script>
+</head>
+<body data-admin-page="ingredients">
+
+  <div class="admin-layout">
+    
+    <!-- Sidebar -->
+    <aside class="admin-sidebar" id="adminSidebar">
+      <div class="admin-sidebar__header">
+        <a href="index.html" class="admin-sidebar__logo">
+          <i class="fa-solid fa-utensils"></i>
+          <span>CookMate</span>
+        </a>
+        <span class="admin-sidebar__badge">Admin</span>
+        <button class="admin-sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Đóng menu sidebar" title="Đóng menu sidebar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <nav class="admin-sidebar__nav">
+        <div class="admin-sidebar__top-action">
+          <a href="../../index.html" class="admin-sidebar__link admin-sidebar__link--website" id="btnViewWebsite" data-tooltip="Xem website CookMate" title="Xem website CookMate">
+            <i class="fa-solid fa-globe"></i>
+            <span>Xem website CookMate</span>
+          </a>
+        </div>
+        <div class="admin-sidebar__divider"></div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Hệ thống</div>
+          <a href="index.html" class="admin-sidebar__link" data-tooltip="Tổng quan" title="Tổng quan">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Tổng quan</span>
+          </a>
+          <a href="statistics.html" class="admin-sidebar__link" data-tooltip="Thống kê &amp; Báo cáo" title="Thống kê &amp; Báo cáo">
+            <i class="fa-solid fa-chart-line"></i>
+            <span>Thống kê &amp; Báo cáo</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Kiểm duyệt &amp; Biên tập</div>
+          <a href="approve-recipes.html" class="admin-sidebar__link" data-tooltip="Duyệt công thức" title="Duyệt công thức">
+            <i class="fa-solid fa-clipboard-check"></i>
+            <span>Duyệt công thức</span>
+            <span class="badge badge-warning text-xs ml-auto" id="sidebarPendingBadge" style="display:none">0</span>
+          </a>
+          <a href="recipe-form.html" class="admin-sidebar__link" data-tooltip="Thêm công thức" title="Thêm công thức">
+            <i class="fa-solid fa-circle-plus"></i>
+            <span>Thêm công thức</span>
+          </a>
+          <a href="recipes.html" class="admin-sidebar__link" data-tooltip="Quản lý Công thức" title="Quản lý Công thức">
+            <i class="fa-solid fa-book-open"></i>
+            <span>Quản lý Công thức</span>
+          </a>
+          <a href="categories.html" class="admin-sidebar__link" data-tooltip="Quản lý Danh mục" title="Quản lý Danh mục">
+            <i class="fa-solid fa-layer-group"></i>
+            <span>Quản lý Danh mục</span>
+          </a>
+          <a href="ingredients.html" class="admin-sidebar__link active" data-tooltip="Quản lý Nguyên liệu" title="Quản lý Nguyên liệu">
+            <i class="fa-solid fa-carrot"></i>
+            <span>Quản lý Nguyên liệu</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Người dùng &amp; Tương tác</div>
+          <a href="accounts.html" class="admin-sidebar__link" data-tooltip="Quản lý Tài khoản" title="Quản lý Tài khoản">
+            <i class="fa-solid fa-users"></i>
+            <span>Quản lý Tài khoản</span>
+          </a>
+          <a href="comments.html" class="admin-sidebar__link" data-tooltip="Quản lý Bình luận" title="Quản lý Bình luận">
+            <i class="fa-solid fa-comments"></i>
+            <span>Quản lý Bình luận</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Tài khoản &amp; Phiên</div>
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="admin-sidebar__footer">
+        <div class="admin-sidebar__user">
+          <div class="user-avatar" id="adminUserAvatar">A</div>
+          <div>
+            <div class="admin-sidebar__user-name" id="adminUserName">Admin</div>
+            <div class="admin-sidebar__user-role">Quản trị viên</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="admin-sidebar__backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Main Content -->
+    <main class="admin-main">
+      <header class="admin-header">
+        <h1 class="admin-header__title">
+          <span class="title-full">Quản lý Dinh dưỡng Nguyên liệu</span>
+          <span class="title-compact">Nguyên liệu</span>
+        </h1>
+        <div class="admin-header__actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshIngredients" onclick="refreshAdminIngredients()" title="Tải lại danh sách">
+            <i class="fa-solid fa-rotate"></i>
+            <span class="btn-text-full">Làm mới</span>
+          </button>
+          <button type="button" class="btn btn-primary btn-sm" id="btnAddIngredient" onclick="openAddIngredientModal()">
+            <i class="fa-solid fa-plus"></i>
+            <span class="btn-text-full">Thêm nguyên liệu</span>
+            <span class="btn-text-mobile">Thêm</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="admin-content">
+
+        <!-- Filter Status Tabs -->
+        <div class="admin-ing-tabs-wrap mb-4">
+          <div class="tabs admin-ing-tabs" id="adminIngFilterTabs" role="tablist" aria-label="Lọc nguyên liệu theo trạng thái dinh dưỡng">
+            <button type="button" class="tab-item active" data-filter="all" role="tab" aria-selected="true">
+              <span>Tất cả</span>
+              <span class="tab-item__count" id="tabCount_all">0</span>
+            </button>
+            <button type="button" class="tab-item" data-filter="verified" role="tab" aria-selected="false">
+              <i class="fa-solid fa-circle-check text-success"></i>
+              <span>Đã xác thực</span>
+              <span class="tab-item__count" id="tabCount_verified">0</span>
+            </button>
+            <button type="button" class="tab-item" data-filter="pending_verification" role="tab" aria-selected="false">
+              <i class="fa-solid fa-hourglass-half text-warning"></i>
+              <span>Chờ xác thực</span>
+              <span class="tab-item__count" id="tabCount_pending_verification">0</span>
+            </button>
+            <button type="button" class="tab-item" data-filter="lookup_failed" role="tab" aria-selected="false">
+              <i class="fa-solid fa-triangle-exclamation text-danger"></i>
+              <span>Lỗi tra cứu</span>
+              <span class="tab-item__count" id="tabCount_lookup_failed">0</span>
+            </button>
+            <button type="button" class="tab-item" data-filter="missing_data" role="tab" aria-selected="false">
+              <i class="fa-solid fa-circle-question text-secondary"></i>
+              <span>Thiếu dữ liệu</span>
+              <span class="tab-item__count" id="tabCount_missing_data">0</span>
+            </button>
+            <button type="button" class="tab-item" data-filter="pending_lookup" role="tab" aria-selected="false">
+              <i class="fa-solid fa-magnifying-glass text-info"></i>
+              <span>Chờ tra cứu</span>
+              <span class="tab-item__count" id="tabCount_pending_lookup">0</span>
+            </button>
+            <button type="button" class="tab-item" data-filter="rejected" role="tab" aria-selected="false">
+              <i class="fa-solid fa-ban text-danger"></i>
+              <span>Bị từ chối</span>
+              <span class="tab-item__count" id="tabCount_rejected">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="admin-card">
+          <div class="admin-card__header admin-ing-toolbar">
+            <div class="admin-ing-toolbar__search">
+              <div class="search-input-wrapper w-full">
+                <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                <input type="text" id="ingSearchInput" class="search-input" placeholder="Tìm theo tên nguyên liệu hoặc bí danh...">
+              </div>
+            </div>
+            <div class="admin-ing-toolbar__filters">
+              <select id="ingCategoryFilter" class="form-select form-select-sm">
+                <option value="all">Tất cả nhóm</option>
+              </select>
+              <span class="text-xs text-secondary whitespace-nowrap">Hiển thị: <strong id="totalIngCount">0</strong></span>
+            </div>
+          </div>
+
+          <div class="admin-card__body admin-card__body--flush">
+            <div class="table-responsive">
+              <table class="data-table admin-ing-table" id="adminIngredientsTable">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Tên nguyên liệu</th>
+                    <th>Số công thức</th>
+                    <th>Trạng thái</th>
+                    <th>Đơn vị gốc</th>
+                    <th>Calo</th>
+                    <th>Đạm</th>
+                    <th>Béo</th>
+                    <th>Carbs</th>
+                    <th>Chất xơ</th>
+                    <th>Nguồn &amp; Tra cứu</th>
+                    <th>Người xác thực</th>
+                    <th>Hành động</th>
+                  </tr>
+                </thead>
+                <tbody id="ingredientTableBody">
+                  <tr>
+                    <td colspan="13" class="text-center py-8 text-secondary">
+                      <i class="fa-solid fa-spinner fa-spin mr-2"></i> Đang tải dữ liệu nguyên liệu...
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="adminIngredientsPagination" class="p-4"></div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="../../assets/js/utils.js"></script>
+  <script src="../../assets/js/data/categories.js"></script>
+  <script src="../../assets/js/data/ingredients.js"></script>
+  <script src="../../assets/js/data/users.js"></script>
+  <script src="../../assets/js/data/recipes.js"></script>
+  <script src="../../assets/js/storage.js"></script>
+  <script src="../../assets/js/components.js"></script>
+  <script src="../../assets/js/navigation.js"></script>
+  <script src="../../assets/js/app.js"></script>
+  <script src="../../assets/js/admin-shell.js"></script>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var currentIngredients = [];
+      var knownCategories = {};
+      var currentFilter = 'all';
+      var currentQuery = '';
+      var currentCategory = 'all';
+      var currentPage = 1;
+      var lastFilterKey = '';
+      var searchTimer = null;
+      var isLoading = false;
+
+      var STATUS_META = {
+        verified: {
+          label: 'Đã xác thực',
+          badgeClass: 'nutrition-status-badge nutrition-status-badge--verified',
+          icon: 'fa-circle-check'
+        },
+        pending_verification: {
+          label: 'Chờ xác thực',
+          badgeClass: 'nutrition-status-badge nutrition-status-badge--pending-verification',
+          icon: 'fa-hourglass-half'
+        },
+        lookup_failed: {
+          label: 'Lỗi tra cứu',
+          badgeClass: 'nutrition-status-badge nutrition-status-badge--lookup-failed',
+          icon: 'fa-triangle-exclamation'
+        },
+        pending_lookup: {
+          label: 'Chờ tra cứu',
+          badgeClass: 'nutrition-status-badge nutrition-status-badge--pending-lookup',
+          icon: 'fa-magnifying-glass'
+        },
+        rejected: {
+          label: 'Bị từ chối',
+          badgeClass: 'nutrition-status-badge nutrition-status-badge--rejected',
+          icon: 'fa-ban'
+        }
+      };
+
+      function checkAdminAuth() {
+        if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
+          window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/ingredients.html');
+          return false;
+        }
+        var user = CookMateStorage.getCurrentUser();
+        if (!user || user.role !== 'admin') {
+          window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/ingredients.html');
+          return false;
+        }
+        var nameEl = document.getElementById('adminUserName');
+        var avatarEl = document.getElementById('adminUserAvatar');
+        if (nameEl) nameEl.textContent = user.name || 'Admin';
+        if (avatarEl) avatarEl.textContent = (user.name || 'A').charAt(0).toUpperCase();
+        return true;
+      }
+
+      function updatePendingBadge() {
+        var sideBadge = document.getElementById('sidebarPendingBadge');
+        if (sideBadge && typeof CookMateStorage !== 'undefined' && CookMateStorage.getPendingRecipes) {
+          var count = CookMateStorage.getPendingRecipes().length;
+          sideBadge.textContent = count;
+          sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+        }
+      }
+
+      function isPresentNumber(val) {
+        return val !== null && val !== undefined && val !== '' && !isNaN(Number(val));
+      }
+
+      function formatNumericDisplay(val) {
+        if (!isPresentNumber(val)) return null;
+        var num = Number(val);
+        if (!isFinite(num)) return null;
+        return Number.isInteger(num) ? String(num) : String(Math.round(num * 100) / 100);
+      }
+
+      function formatNutrientCell(val, suffix) {
+        var disp = formatNumericDisplay(val);
+        if (disp === null) {
+          return '<span class="nutrition-missing-val" title="Chưa có dữ liệu">—</span>';
+        }
+        return '<span class="nutrition-num">' + escapeHtml(disp) +
+          (suffix ? ' <small class="text-secondary">' + escapeHtml(suffix) + '</small>' : '') +
+          '</span>';
+      }
+
+      function renderStatusBadge(status) {
+        var key = String(status || 'pending_lookup');
+        var meta = STATUS_META[key] || {
+          label: key,
+          badgeClass: 'nutrition-status-badge nutrition-status-badge--pending-lookup',
+          icon: 'fa-circle-info'
+        };
+        return '<span class="' + meta.badgeClass + '"><i class="fa-solid ' + meta.icon + '"></i> ' + escapeHtml(meta.label) + '</span>';
+      }
+
+      function isSafeHttpUrl(url) {
+        if (!url) return false;
+        var s = String(url).trim();
+        return /^https?:\/\/.+/i.test(s);
+      }
+
+      function formatDateTimeSafe(ts) {
+        if (!ts) return '—';
+        if (typeof formatDateTimeVN === 'function') {
+          var formatted = formatDateTimeVN(ts);
+          return formatted || String(ts);
+        }
+        return String(ts);
+      }
+
+      function parseNullableNumber(rawVal) {
+        var s = String(rawVal == null ? '' : rawVal).trim();
+        if (s === '') return null;
+        var n = Number(s);
+        if (!isFinite(n) || n < 0) return NaN;
+        return n;
+      }
+
+      function parseAliasesInput(rawVal) {
+        if (!rawVal) return [];
+        var parts = String(rawVal).split(',');
+        var seen = {};
+        var out = [];
+        parts.forEach(function (part) {
+          var trimmed = part.trim();
+          var key = trimmed.toLowerCase();
+          if (trimmed && !seen[key]) {
+            seen[key] = true;
+            out.push(trimmed);
+          }
+        });
+        return out;
+      }
+
+      function updateFilterTabsUI(counts) {
+        var tabsContainer = document.getElementById('adminIngFilterTabs');
+        if (tabsContainer) {
+          var buttons = tabsContainer.querySelectorAll('.tab-item[data-filter]');
+          buttons.forEach(function (btn) {
+            var f = btn.getAttribute('data-filter');
+            var active = f === currentFilter;
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+        }
+        if (counts && typeof counts === 'object') {
+          var keys = ['all', 'verified', 'pending_verification', 'lookup_failed', 'missing_data', 'pending_lookup', 'rejected'];
+          keys.forEach(function (k) {
+            var el = document.getElementById('tabCount_' + k);
+            if (el && counts[k] !== undefined && counts[k] !== null) {
+              el.textContent = String(counts[k]);
+            }
+          });
+        }
+      }
+
+      function populateCategoryFilter(items) {
+        var select = document.getElementById('ingCategoryFilter');
+        if (!select) return;
+        items.forEach(function (i) {
+          if (i && i.category) knownCategories[i.category] = true;
+        });
+        var prevVal = select.value || currentCategory || 'all';
+        var html = '<option value="all">Tất cả nhóm</option>';
+        Object.keys(knownCategories).sort().forEach(function (cat) {
+          html += '<option value="' + escapeHtml(cat) + '">' + escapeHtml(cat) + '</option>';
+        });
+        select.innerHTML = html;
+        if (prevVal === 'all' || knownCategories[prevVal]) {
+          select.value = prevVal;
+        } else {
+          select.value = 'all';
+          currentCategory = 'all';
+        }
+      }
+
+      function loadIngredients(options) {
+        options = options || {};
+        if (typeof CookMateStorage === 'undefined' || !CookMateStorage.getAdminIngredients) {
+          return Promise.resolve([]);
+        }
+        var tbody = document.getElementById('ingredientTableBody');
+        if (!options.silent && tbody) {
+          tbody.innerHTML =
+            '<tr><td colspan="13" class="text-center py-8 text-secondary">' +
+              '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Đang tải danh sách nguyên liệu...' +
+            '</td></tr>';
+        }
+        isLoading = true;
+        return CookMateStorage.getAdminIngredients(currentFilter, currentQuery).then(function (res) {
+          isLoading = false;
+          var items = Array.isArray(res) ? res : ((res && (res.ingredients || res.items)) || []);
+          var counts = (res && res.counts) || null;
+          currentIngredients = items.slice();
+          updateFilterTabsUI(counts);
+          populateCategoryFilter(currentIngredients);
+          renderIngredientTable();
+          return currentIngredients;
+        }).catch(function (err) {
+          isLoading = false;
+          if (tbody) {
+            tbody.innerHTML =
+              '<tr><td colspan="13" class="text-center py-8 text-danger">' +
+                '<i class="fa-solid fa-triangle-exclamation mr-2"></i> ' +
+                escapeHtml((err && err.message) || 'Không thể tải danh sách nguyên liệu.') +
+              '</td></tr>';
+          }
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast((err && err.message) || 'Không thể tải danh sách nguyên liệu.', 'error');
+          }
+          return [];
+        });
+      }
+
+      function renderIngredientTable() {
+        var tbody = document.getElementById('ingredientTableBody');
+        var countEl = document.getElementById('totalIngCount');
+        var pagEl = document.getElementById('adminIngredientsPagination');
+        if (!tbody) return;
+
+        var list = currentIngredients.slice();
+        if (currentCategory && currentCategory !== 'all') {
+          list = list.filter(function (i) {
+            return String(i.category || '') === currentCategory;
+          });
+        }
+
+        if (countEl) countEl.textContent = String(list.length);
+
+        if (list.length === 0) {
+          tbody.innerHTML =
+            '<tr class="admin-ing-empty-row">' +
+              '<td colspan="13" class="text-center py-8 text-secondary">' +
+                '<i class="fa-solid fa-carrot mr-2"></i> Không tìm thấy nguyên liệu phù hợp trong bộ lọc này.' +
+              '</td>' +
+            '</tr>';
+          if (pagEl) pagEl.innerHTML = '';
+          return;
+        }
+
+        var perPage = 25;
+        var totalPages = Math.ceil(list.length / perPage);
+        var fKey = currentFilter + '|' + currentQuery + '|' + currentCategory;
+        if (lastFilterKey !== fKey) {
+          lastFilterKey = fKey;
+          currentPage = 1;
+        }
+        currentPage = Math.max(1, Math.min(totalPages, currentPage));
+        var offset = (currentPage - 1) * perPage;
+        var pageItems = list.slice(offset, offset + perPage);
+
+        tbody.innerHTML = pageItems.map(function (i, idx) {
+          var baseUnitLabel = i.baseUnit === 'ml' ? '100ml' : '100g';
+          var aliases = Array.isArray(i.aliases) ? i.aliases : [];
+          var aliasHtml = aliases.length > 0
+            ? '<div class="ing-aliases-preview">' + aliases.slice(0, 3).map(function (a) {
+                return '<span class="ing-alias-chip">' + escapeHtml(a) + '</span>';
+              }).join('') + (aliases.length > 3 ? '<span class="ing-alias-chip">+' + (aliases.length - 3) + '</span>' : '') + '</div>'
+            : '';
+
+          var usageCount = Number(i.usageCount || 0);
+          var usageHtml = usageCount > 0
+            ? '<span class="badge badge-info">' + usageCount + ' công thức</span>'
+            : '<span class="text-xs text-secondary">0</span>';
+
+          var sourceText = i.dataSource ? escapeHtml(i.dataSource) : '<span class="nutrition-missing-val">Chưa có</span>';
+          var sourceLinkHtml = isSafeHttpUrl(i.sourceUrl)
+            ? ' <a href="' + escapeHtml(i.sourceUrl) + '" target="_blank" rel="noopener noreferrer" class="ing-source-link" title="Mở nguồn tham khảo"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>'
+            : '';
+          var lookupTimeHtml = i.lastLookupAt
+            ? '<div class="text-xs text-secondary mt-1"><i class="fa-regular fa-clock"></i> ' + escapeHtml(formatDateTimeSafe(i.lastLookupAt)) + '</div>'
+            : '';
+          var lookupErrHtml = i.lookupError
+            ? '<div class="ing-error-hint" title="' + escapeHtml(i.lookupError) + '"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeHtml(truncateText ? truncateText(i.lookupError, 44) : i.lookupError) + '</div>'
+            : '';
+
+          var verifierHtml = i.verifiedByName
+            ? '<div class="text-xs font-semibold">' + escapeHtml(i.verifiedByName) + '</div>' +
+              (i.verifiedAt ? '<div class="text-xs text-secondary">' + escapeHtml(formatDateTimeSafe(i.verifiedAt)) + '</div>' : '')
+            : '<span class="nutrition-missing-val">—</span>';
+
+          var verifyBtnHtml = i.nutritionStatus !== 'verified'
+            ? '<button type="button" class="btn btn-ghost btn-sm text-success" data-action="verify" data-id="' + i.id + '" title="Xác thực dinh dưỡng"><i class="fa-solid fa-circle-check"></i></button>'
+            : '';
+          var rejectBtnHtml = i.nutritionStatus !== 'rejected'
+            ? '<button type="button" class="btn btn-ghost btn-sm text-warning" data-action="reject" data-id="' + i.id + '" title="Từ chối dữ liệu"><i class="fa-solid fa-ban"></i></button>'
+            : '';
+
+          return (
+            '<tr data-ingredient-id="' + i.id + '">' +
+              '<td data-label="#">' + (offset + idx + 1) + '</td>' +
+              '<td data-label="Tên nguyên liệu">' +
+                '<div class="font-semibold text-sm">' + escapeHtml(i.name || '') + '</div>' +
+                '<div class="text-xs text-secondary mt-1">' + escapeHtml(i.category || 'Khác') + '</div>' +
+                aliasHtml +
+              '</td>' +
+              '<td data-label="Số công thức">' + usageHtml + '</td>' +
+              '<td data-label="Trạng thái">' + renderStatusBadge(i.nutritionStatus) + '</td>' +
+              '<td data-label="Đơn vị gốc"><span class="badge badge-secondary font-mono text-xs">' + baseUnitLabel + '</span></td>' +
+              '<td data-label="Calo">' + formatNutrientCell(i.calories, 'kcal') + '</td>' +
+              '<td data-label="Đạm">' + formatNutrientCell(i.protein, 'g') + '</td>' +
+              '<td data-label="Béo">' + formatNutrientCell(i.fat, 'g') + '</td>' +
+              '<td data-label="Carbs">' + formatNutrientCell(i.carbs, 'g') + '</td>' +
+              '<td data-label="Chất xơ">' + formatNutrientCell(i.fiber, 'g') + '</td>' +
+              '<td data-label="Nguồn &amp; Tra cứu" class="ing-source-cell">' +
+                '<div class="text-xs">' + sourceText + sourceLinkHtml + '</div>' +
+                lookupTimeHtml +
+                lookupErrHtml +
+              '</td>' +
+              '<td data-label="Người xác thực">' + verifierHtml + '</td>' +
+              '<td data-label="Hành động">' +
+                '<div class="ing-actions-group">' +
+                  '<button type="button" class="btn btn-ghost btn-sm text-primary" data-action="inspect" data-id="' + i.id + '" title="Xem chi tiết &amp; lịch sử">' +
+                    '<i class="fa-solid fa-eye"></i>' +
+                  '</button>' +
+                  '<button type="button" class="btn btn-ghost btn-sm text-info" data-action="edit" data-id="' + i.id + '" title="Chỉnh sửa">' +
+                    '<i class="fa-solid fa-pen-to-square"></i>' +
+                  '</button>' +
+                  verifyBtnHtml +
+                  rejectBtnHtml +
+                  '<button type="button" class="btn btn-ghost btn-sm text-secondary" data-action="retry" data-id="' + i.id + '" title="Tra cứu lại AI/CSDL">' +
+                    '<i class="fa-solid fa-rotate-right"></i>' +
+                  '</button>' +
+                  '<button type="button" class="btn btn-ghost btn-sm text-danger" data-action="delete" data-id="' + i.id + '" title="Xóa nguyên liệu">' +
+                    '<i class="fa-solid fa-trash"></i>' +
+                  '</button>' +
+                '</div>' +
+              '</td>' +
+            '</tr>'
+          );
+        }).join('');
+
+        if (pagEl && typeof CookMateUI !== 'undefined' && CookMateUI.createPagination) {
+          window.goToAdminIngPage = function (p) {
+            currentPage = p;
+            renderIngredientTable();
+          };
+          pagEl.innerHTML = CookMateUI.createPagination(currentPage, totalPages, 'goToAdminIngPage');
+        }
+      }
+
+      function findIngredientById(id) {
+        return currentIngredients.find(function (item) {
+          return String(item.id) === String(id);
+        }) || null;
+      }
+
+      function openIngredientFormModal(ing) {
+        var isEdit = Boolean(ing && ing.id);
+        var modalTitle = isEdit ? ('Chỉnh sửa nguyên liệu: ' + (ing.name || '')) : 'Thêm nguyên liệu mới';
+        var baseUnitVal = (ing && ing.baseUnit === 'ml') ? 'ml' : 'g';
+        var aliasesStr = (ing && Array.isArray(ing.aliases)) ? ing.aliases.join(', ') : '';
+
+        var valOrEmpty = function (v) {
+          return isPresentNumber(v) ? String(Number(v)) : '';
+        };
+
+        var content =
+          '<form id="adminIngModalForm" class="admin-ing-form">' +
+            '<div class="form-group mb-3">' +
+              '<label class="form-label" for="ingFormName">Tên nguyên liệu <span class="required">*</span></label>' +
+              '<input type="text" id="ingFormName" class="form-input" value="' + escapeHtml(ing ? (ing.name || '') : '') + '" placeholder="VD: Thịt bò thăn, Dầu ô liu..." required>' +
+            '</div>' +
+            '<div class="admin-form__row mb-3">' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label" for="ingFormCategory">Phân loại</label>' +
+                '<input type="text" id="ingFormCategory" class="form-input" value="' + escapeHtml(ing ? (ing.category || 'Khác') : 'Khác') + '" placeholder="Thịt, Rau củ, Hải sản, Gia vị...">' +
+              '</div>' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label" for="ingFormBaseUnit">Đơn vị chuẩn (trên 100 đơn vị)</label>' +
+                '<select id="ingFormBaseUnit" class="form-select">' +
+                  '<option value="g"' + (baseUnitVal === 'g' ? ' selected' : '') + '>g (tính trên 100g)</option>' +
+                  '<option value="ml"' + (baseUnitVal === 'ml' ? ' selected' : '') + '>ml (tính trên 100ml)</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+            '<div class="form-group mb-3">' +
+              '<label class="form-label" for="ingFormAliases">Từ đồng nghĩa / Bí danh (ngăn cách bởi dấu phẩy)</label>' +
+              '<input type="text" id="ingFormAliases" class="form-input" value="' + escapeHtml(aliasesStr) + '" placeholder="VD: thịt lợn nạc, nạc heo">' +
+            '</div>' +
+            '<div class="admin-ing-macros-hint mb-2 text-xs text-secondary">' +
+              '<i class="fa-solid fa-circle-info"></i> Để trống nếu chưa có dữ liệu (hệ thống sẽ lưu <strong>NULL</strong>, không tự biến thành 0). Nhập <strong>0</strong> nếu thành phần thực sự bằng 0.' +
+            '</div>' +
+            '<div class="admin-ing-form-macros mb-3">' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label text-xs" for="ingFormCal">Calo (kcal)</label>' +
+                '<input type="number" id="ingFormCal" class="form-input" value="' + escapeHtml(valOrEmpty(ing && ing.calories)) + '" placeholder="Chưa có" min="0" step="0.1">' +
+              '</div>' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label text-xs" for="ingFormPro">Đạm / Protein (g)</label>' +
+                '<input type="number" id="ingFormPro" class="form-input" value="' + escapeHtml(valOrEmpty(ing && ing.protein)) + '" placeholder="Chưa có" min="0" step="0.1">' +
+              '</div>' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label text-xs" for="ingFormFat">Béo / Fat (g)</label>' +
+                '<input type="number" id="ingFormFat" class="form-input" value="' + escapeHtml(valOrEmpty(ing && ing.fat)) + '" placeholder="Chưa có" min="0" step="0.1">' +
+              '</div>' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label text-xs" for="ingFormCarb">Tinh bột / Carbs (g)</label>' +
+                '<input type="number" id="ingFormCarb" class="form-input" value="' + escapeHtml(valOrEmpty(ing && ing.carbs)) + '" placeholder="Chưa có" min="0" step="0.1">' +
+              '</div>' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label text-xs" for="ingFormFib">Chất xơ / Fiber (g)</label>' +
+                '<input type="number" id="ingFormFib" class="form-input" value="' + escapeHtml(valOrEmpty(ing && ing.fiber)) + '" placeholder="Chưa có" min="0" step="0.1">' +
+              '</div>' +
+            '</div>' +
+            '<div class="admin-form__row">' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label" for="ingFormSource">Nguồn dữ liệu</label>' +
+                '<input type="text" id="ingFormSource" class="form-input" value="' + escapeHtml(ing ? (ing.dataSource || '') : '') + '" placeholder="VD: Bảng thành phần thực phẩm VN, USDA...">' +
+              '</div>' +
+              '<div class="form-group mb-0">' +
+                '<label class="form-label" for="ingFormSourceUrl">Liên kết nguồn (URL)</label>' +
+                '<input type="url" id="ingFormSourceUrl" class="form-input" value="' + escapeHtml(ing ? (ing.sourceUrl || '') : '') + '" placeholder="https://...">' +
+              '</div>' +
+            '</div>' +
+          '</form>';
+
+        var modalHandle = CookMateUI.showModal({
+          title: escapeHtml(modalTitle),
+          content: content,
+          footer:
+            '<button type="button" class="btn btn-secondary" id="ingModalCancelBtn">Hủy</button>' +
+            '<button type="button" class="btn btn-primary" id="ingModalSaveBtn">' +
+              '<i class="fa-solid fa-floppy-disk"></i> ' + (isEdit ? 'Lưu thay đổi' : 'Thêm nguyên liệu') +
+            '</button>',
+          size: 'large'
+        });
+
+        var modalEl = modalHandle.modal;
+        var cancelBtn = modalEl.querySelector('#ingModalCancelBtn');
+        var saveBtn = modalEl.querySelector('#ingModalSaveBtn');
+        if (cancelBtn) cancelBtn.addEventListener('click', modalHandle.close);
+
+        if (saveBtn) {
+          saveBtn.addEventListener('click', function () {
+            var name = (modalEl.querySelector('#ingFormName').value || '').trim();
+            var category = (modalEl.querySelector('#ingFormCategory').value || '').trim() || 'Khác';
+            var baseUnit = modalEl.querySelector('#ingFormBaseUnit').value === 'ml' ? 'ml' : 'g';
+            var aliases = parseAliasesInput(modalEl.querySelector('#ingFormAliases').value);
+            var calories = parseNullableNumber(modalEl.querySelector('#ingFormCal').value);
+            var protein = parseNullableNumber(modalEl.querySelector('#ingFormPro').value);
+            var fat = parseNullableNumber(modalEl.querySelector('#ingFormFat').value);
+            var carbs = parseNullableNumber(modalEl.querySelector('#ingFormCarb').value);
+            var fiber = parseNullableNumber(modalEl.querySelector('#ingFormFib').value);
+            var dataSource = (modalEl.querySelector('#ingFormSource').value || '').trim() || null;
+            var sourceUrl = (modalEl.querySelector('#ingFormSourceUrl').value || '').trim() || null;
+
+            if (!name) {
+              CookMateUI.showToast('Vui lòng nhập tên nguyên liệu.', 'warning');
+              return;
+            }
+            if ([calories, protein, fat, carbs, fiber].some(function (v) { return Number.isNaN(v); })) {
+              CookMateUI.showToast('Giá trị dinh dưỡng phải là số không âm hợp lệ.', 'warning');
+              return;
+            }
+            if (sourceUrl && !isSafeHttpUrl(sourceUrl)) {
+              CookMateUI.showToast('URL nguồn phải bắt đầu bằng http:// hoặc https://', 'warning');
+              return;
+            }
+
+            var payload = {
+              name: name,
+              category: category,
+              baseUnit: baseUnit,
+              aliases: aliases,
+              calories: calories,
+              protein: protein,
+              fat: fat,
+              carbs: carbs,
+              fiber: fiber,
+              dataSource: dataSource,
+              sourceUrl: sourceUrl
+            };
+
+            saveBtn.disabled = true;
+            saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang lưu...';
+
+            CookMateStorage.saveAdminIngredient(payload, isEdit ? ing.id : null).then(function (res) {
+              modalHandle.close();
+              var recalcCount = Number((res && res.recalculatedRecipesCount) || 0);
+              var msg = (isEdit ? 'Đã cập nhật nguyên liệu "' : 'Đã thêm nguyên liệu "') + name + '".';
+              if (recalcCount > 0) {
+                msg += ' Đã tính lại dinh dưỡng cho ' + recalcCount + ' công thức liên quan.';
+              }
+              CookMateUI.showToast(msg, 'success', 4500);
+              loadIngredients({ silent: true });
+            }).catch(function (err) {
+              saveBtn.disabled = false;
+              saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> ' + (isEdit ? 'Lưu thay đổi' : 'Thêm nguyên liệu');
+              CookMateUI.showToast((err && err.message) || 'Không thể lưu nguyên liệu.', 'error');
+            });
+          });
+        }
+      }
+
+      function openInspectModal(ingredientId) {
+        var modalHandle = CookMateUI.showModal({
+          title: 'Chi tiết &amp; Lịch sử tra cứu nguyên liệu',
+          content: '<div class="py-8 text-center text-secondary"><i class="fa-solid fa-spinner fa-spin text-xl text-primary"></i><p class="mt-2 text-sm">Đang tải chi tiết nguyên liệu...</p></div>',
+          footer: '<button type="button" class="btn btn-secondary" id="inspectCloseBtn">Đóng</button>',
+          size: 'large'
+        });
+
+        var modalEl = modalHandle.modal;
+        var closeBtn = modalEl.querySelector('#inspectCloseBtn');
+        if (closeBtn) closeBtn.addEventListener('click', modalHandle.close);
+
+        CookMateStorage.getAdminIngredientDetail(ingredientId).then(function (res) {
+          var ing = (res && res.ingredient) ? res.ingredient : res;
+          if (!ing || !ing.id) throw new Error('Không tìm thấy dữ liệu nguyên liệu.');
+          var usingRecipes = (res && res.usingRecipes) || ing.usingRecipes || [];
+          var lookupLogs = (res && res.lookupLogs) || ing.lookupLogs || [];
+
+          var titleEl = modalEl.querySelector('.modal__title');
+          if (titleEl) {
+            titleEl.textContent = 'Chi tiết nguyên liệu: ' + (ing.name || '');
+          }
+
+          var baseUnitLabel = ing.baseUnit === 'ml' ? '100ml' : '100g';
+          var aliases = Array.isArray(ing.aliases) ? ing.aliases : [];
+          var aliasesHtml = aliases.length > 0
+            ? aliases.map(function (a) { return '<span class="ing-alias-chip">' + escapeHtml(a) + '</span>'; }).join(' ')
+            : '<span class="text-xs text-secondary">Chưa có bí danh</span>';
+
+          var sourceHtml = ing.dataSource ? escapeHtml(ing.dataSource) : '<span class="nutrition-missing-val">Chưa có</span>';
+          if (isSafeHttpUrl(ing.sourceUrl)) {
+            sourceHtml += ' — <a href="' + escapeHtml(ing.sourceUrl) + '" target="_blank" rel="noopener noreferrer" class="text-primary underline break-all">' + escapeHtml(ing.sourceUrl) + '</a>';
+          }
+
+          var renderMacroBox = function (label, val, unit) {
+            var disp = formatNumericDisplay(val);
+            return (
+              '<div class="ing-detail-macro-box' + (disp === null ? ' is-missing' : '') + '">' +
+                '<span class="ing-detail-macro-box__val">' + (disp === null ? 'Chưa có' : escapeHtml(disp + ' ' + unit)) + '</span>' +
+                '<span class="ing-detail-macro-box__lbl">' + escapeHtml(label) + '</span>' +
+              '</div>'
+            );
+          };
+
+          var usingRecipesHtml = '';
+          if (usingRecipes.length === 0) {
+            usingRecipesHtml = '<p class="text-xs text-secondary">Chưa có công thức nào liên kết với nguyên liệu này.</p>';
+          } else {
+            usingRecipesHtml =
+              '<div class="table-responsive">' +
+                '<table class="data-table ing-using-recipes-table">' +
+                  '<thead><tr><th>ID</th><th>Tên công thức</th><th>Định lượng</th><th>Trạng thái</th><th>Tác giả</th><th>Hành động</th></tr></thead>' +
+                  '<tbody>' +
+                    usingRecipes.map(function (r) {
+                      var rStatus = String(r.status || '').toUpperCase();
+                      var rBadge = rStatus === 'APPROVED'
+                        ? '<span class="badge badge-success">APPROVED</span>'
+                        : (rStatus === 'REJECTED' ? '<span class="badge badge-danger">REJECTED</span>' : '<span class="badge badge-warning">PENDING</span>');
+                      var amtText = [r.amount || r.quantity || '', r.unit || ''].join(' ').trim() || '—';
+                      var hasAuthor = Boolean(r.authorId);
+                      return (
+                        '<tr>' +
+                          '<td>#' + r.id + '</td>' +
+                          '<td><a href="review-recipe.html?id=' + encodeURIComponent(r.id) + '" class="font-semibold text-primary">' + escapeHtml(r.title || ('Công thức #' + r.id)) + '</a></td>' +
+                          '<td>' + escapeHtml(amtText) + '</td>' +
+                          '<td>' + rBadge + '</td>' +
+                          '<td>' + escapeHtml(r.authorName || (hasAuthor ? ('User #' + r.authorId) : 'Hệ thống')) + '</td>' +
+                          '<td>' +
+                            (hasAuthor
+                              ? '<button type="button" class="btn btn-ghost btn-sm text-warning js-clarify-recipe-btn" data-recipe-id="' + r.id + '" data-recipe-title="' + escapeHtml(r.title || '') + '" data-ingredient-id="' + ing.id + '" data-ingredient-name="' + escapeHtml(ing.name || '') + '">' +
+                                  '<i class="fa-solid fa-comment-dots"></i> Yêu cầu tác giả làm rõ' +
+                                '</button>'
+                              : '<span class="text-xs text-secondary">Công thức DB</span>') +
+                          '</td>' +
+                        '</tr>'
+                      );
+                    }).join('') +
+                  '</tbody>' +
+                '</table>' +
+              '</div>';
+          }
+
+          var logsHtml = '';
+          if (lookupLogs.length === 0) {
+            logsHtml = '<p class="text-xs text-secondary">Chưa có lịch sử tra cứu nào trong NUTRITION_LOOKUP_LOG.</p>';
+          } else {
+            logsHtml =
+              '<div class="table-responsive">' +
+                '<table class="data-table ing-lookup-log-table">' +
+                  '<thead><tr><th>Thời gian</th><th>Provider</th><th>Trạng thái</th><th>HTTP / Mã</th><th>Nguồn</th><th>ms</th><th>Lỗi</th></tr></thead>' +
+                  '<tbody>' +
+                    lookupLogs.map(function (log) {
+                      var lStatus = String(log.status || '');
+                      var lBadgeClass = (lStatus === 'success' || lStatus === 'cache_hit')
+                        ? 'badge-success'
+                        : (lStatus === 'no_source' ? 'badge-warning' : 'badge-danger');
+                      var srcCell = log.sourceName ? escapeHtml(log.sourceName) : '—';
+                      if (isSafeHttpUrl(log.sourceUrl)) {
+                        srcCell += ' <a href="' + escapeHtml(log.sourceUrl) + '" target="_blank" rel="noopener noreferrer" class="text-primary"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>';
+                      }
+                      var codeParts = [];
+                      if (log.httpStatus) codeParts.push('HTTP ' + log.httpStatus);
+                      if (log.errorCode) codeParts.push(log.errorCode);
+                      return (
+                        '<tr>' +
+                          '<td class="text-xs whitespace-nowrap">' + escapeHtml(formatDateTimeSafe(log.createdAt || log.created_at)) + '</td>' +
+                          '<td class="text-xs font-mono">' + escapeHtml(log.provider || '—') + '</td>' +
+                          '<td><span class="badge ' + lBadgeClass + '">' + escapeHtml(lStatus) + '</span></td>' +
+                          '<td class="text-xs font-mono">' + (codeParts.length ? escapeHtml(codeParts.join(' / ')) : '—') + '</td>' +
+                          '<td class="text-xs">' + srcCell + '</td>' +
+                          '<td class="text-xs font-mono">' + (log.durationMs != null ? escapeHtml(String(log.durationMs)) : '—') + '</td>' +
+                          '<td class="text-xs text-danger">' + (log.errorMessage ? escapeHtml(log.errorMessage) : '—') + '</td>' +
+                        '</tr>'
+                      );
+                    }).join('') +
+                  '</tbody>' +
+                '</table>' +
+              '</div>';
+          }
+
+          var bodyEl = modalEl.querySelector('.modal__body');
+          bodyEl.innerHTML =
+            '<div class="ing-detail-section">' +
+              '<div class="ing-detail-header">' +
+                '<div>' +
+                  '<div class="flex items-center gap-2 flex-wrap">' +
+                    renderStatusBadge(ing.nutritionStatus) +
+                    '<span class="badge badge-secondary">' + escapeHtml(ing.category || 'Khác') + '</span>' +
+                    '<span class="badge badge-info font-mono">Đơn vị gốc: ' + baseUnitLabel + '</span>' +
+                  '</div>' +
+                  '<div class="mt-2 flex items-center gap-1 flex-wrap"><span class="text-xs font-semibold text-secondary mr-1">Bí danh:</span> ' + aliasesHtml + '</div>' +
+                '</div>' +
+                '<div class="ing-detail-quick-actions">' +
+                  '<button type="button" class="btn btn-sm btn-secondary" id="inspectEditBtn"><i class="fa-solid fa-pen-to-square"></i> Sửa</button>' +
+                  (ing.nutritionStatus !== 'verified'
+                    ? '<button type="button" class="btn btn-sm btn-success" id="inspectVerifyBtn"><i class="fa-solid fa-circle-check"></i> Xác thực</button>'
+                    : '') +
+                  (ing.nutritionStatus !== 'rejected'
+                    ? '<button type="button" class="btn btn-sm btn-warning" id="inspectRejectBtn"><i class="fa-solid fa-ban"></i> Từ chối</button>'
+                    : '') +
+                  '<button type="button" class="btn btn-sm btn-primary" id="inspectRetryBtn"><i class="fa-solid fa-rotate-right"></i> Tra cứu lại</button>' +
+                '</div>' +
+              '</div>' +
+              (ing.lookupError
+                ? '<div class="admin-alert admin-alert--error mt-3"><i class="fa-solid fa-triangle-exclamation"></i><div><strong>Lỗi tra cứu gần nhất:</strong> ' + escapeHtml(ing.lookupError) + '</div></div>'
+                : '') +
+              '<div class="ing-detail-macros mt-4">' +
+                renderMacroBox('Calories', ing.calories, 'kcal') +
+                renderMacroBox('Đạm (Protein)', ing.protein, 'g') +
+                renderMacroBox('Béo (Fat)', ing.fat, 'g') +
+                renderMacroBox('Carbs', ing.carbs, 'g') +
+                renderMacroBox('Chất xơ (Fiber)', ing.fiber, 'g') +
+              '</div>' +
+              '<div class="ing-detail-meta mt-4">' +
+                '<div><span class="text-xs text-secondary font-semibold">Nguồn dữ liệu:</span> <span class="text-sm">' + sourceHtml + '</span></div>' +
+                '<div><span class="text-xs text-secondary font-semibold">Tra cứu gần nhất:</span> <span class="text-sm">' + escapeHtml(formatDateTimeSafe(ing.lastLookupAt)) + '</span></div>' +
+                '<div><span class="text-xs text-secondary font-semibold">Người xác thực:</span> <span class="text-sm">' + (ing.verifiedByName ? escapeHtml(ing.verifiedByName + (ing.verifiedAt ? ' (' + formatDateTimeSafe(ing.verifiedAt) + ')' : '')) : 'Chưa xác thực') + '</span></div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="ing-detail-section mt-5">' +
+              '<h4 class="ing-detail-section__title"><i class="fa-solid fa-book-open text-primary"></i> Công thức đang sử dụng (' + usingRecipes.length + ')</h4>' +
+              usingRecipesHtml +
+            '</div>' +
+            '<div class="ing-detail-section mt-5">' +
+              '<h4 class="ing-detail-section__title"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Lịch sử tra cứu (NUTRITION_LOOKUP_LOG)</h4>' +
+              logsHtml +
+            '</div>';
+
+          var editBtn = bodyEl.querySelector('#inspectEditBtn');
+          if (editBtn) editBtn.addEventListener('click', function () {
+            modalHandle.close();
+            openIngredientFormModal(ing);
+          });
+          var verBtn = bodyEl.querySelector('#inspectVerifyBtn');
+          if (verBtn) verBtn.addEventListener('click', function () {
+            modalHandle.close();
+            handleVerifyIngredient(ing);
+          });
+          var rejBtn = bodyEl.querySelector('#inspectRejectBtn');
+          if (rejBtn) rejBtn.addEventListener('click', function () {
+            modalHandle.close();
+            openRejectIngredientModal(ing);
+          });
+          var retBtn = bodyEl.querySelector('#inspectRetryBtn');
+          if (retBtn) retBtn.addEventListener('click', function () {
+            handleRetryLookup(ing.id, retBtn, function () {
+              modalHandle.close();
+              openInspectModal(ing.id);
+            });
+          });
+
+          bodyEl.querySelectorAll('.js-clarify-recipe-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              var rId = Number(btn.getAttribute('data-recipe-id'));
+              var rTitle = btn.getAttribute('data-recipe-title') || '';
+              var iId = Number(btn.getAttribute('data-ingredient-id'));
+              var iName = btn.getAttribute('data-ingredient-name') || '';
+              openClarifyModal(rId, rTitle, iId, iName);
+            });
+          });
+        }).catch(function (err) {
+          var bodyEl = modalEl.querySelector('.modal__body');
+          if (bodyEl) {
+            bodyEl.innerHTML = '<div class="admin-alert admin-alert--error"><i class="fa-solid fa-circle-xmark"></i><div>' + escapeHtml((err && err.message) || 'Không thể tải chi tiết nguyên liệu.') + '</div></div>';
+          }
+        });
+      }
+
+      function handleVerifyIngredient(ing) {
+        if (!ing) return;
+        if (!isPresentNumber(ing.calories)) {
+          CookMateUI.showModal({
+            title: 'Xác thực nguyên liệu thiếu dữ liệu Calories',
+            content:
+              '<p class="text-sm mb-3">Nguyên liệu <strong>' + escapeHtml(ing.name) + '</strong> hiện chưa có giá trị Calories (<code>NULL</code>).</p>' +
+              '<p class="text-xs text-secondary mb-0">Bạn nên chỉnh sửa để bổ sung Calories trước khi xác thực, hoặc chọn "Xác thực một phần" nếu cố ý giữ nguyên trạng thái thiếu dữ liệu.</p>',
+            footer:
+              '<button type="button" class="btn btn-secondary" id="verMissingCancel">Hủy</button>' +
+              '<button type="button" class="btn btn-primary" id="verMissingEdit"><i class="fa-solid fa-pen-to-square"></i> Chỉnh sửa &amp; Bổ sung</button>' +
+              '<button type="button" class="btn btn-warning" id="verMissingPartial"><i class="fa-solid fa-check"></i> Xác thực một phần</button>',
+            size: 'medium'
+          });
+          var m = document.getElementById('cookmate-modal');
+          if (!m) return;
+          m.querySelector('#verMissingCancel').addEventListener('click', function () { m.remove(); });
+          m.querySelector('#verMissingEdit').addEventListener('click', function () {
+            m.remove();
+            openIngredientFormModal(ing);
+          });
+          m.querySelector('#verMissingPartial').addEventListener('click', function () {
+            var btn = m.querySelector('#verMissingPartial');
+            btn.disabled = true;
+            CookMateStorage.verifyAdminIngredient(ing.id, { allowPartial: true }).then(function (res) {
+              m.remove();
+              var rc = Number((res && res.recalculatedRecipesCount) || 0);
+              CookMateUI.showToast('Đã xác thực nguyên liệu "' + ing.name + '"' + (rc > 0 ? ' (đã tính lại ' + rc + ' công thức)' : '') + '.', 'success', 4000);
+              loadIngredients({ silent: true });
+            }).catch(function (err) {
+              btn.disabled = false;
+              CookMateUI.showToast((err && err.message) || 'Không thể xác thực nguyên liệu.', 'error');
+            });
+          });
+          return;
+        }
+
+        var unitLabel = ing.baseUnit === 'ml' ? '100ml' : '100g';
+        var summary =
+          'Xác thực giá trị dinh dưỡng của "' + ing.name + '" trên ' + unitLabel + ': ' +
+          'Calo: ' + formatNumericDisplay(ing.calories) + ' kcal, ' +
+          'Đạm: ' + (formatNumericDisplay(ing.protein) !== null ? formatNumericDisplay(ing.protein) + 'g' : 'Chưa có') + ', ' +
+          'Béo: ' + (formatNumericDisplay(ing.fat) !== null ? formatNumericDisplay(ing.fat) + 'g' : 'Chưa có') + ', ' +
+          'Carbs: ' + (formatNumericDisplay(ing.carbs) !== null ? formatNumericDisplay(ing.carbs) + 'g' : 'Chưa có') + ', ' +
+          'Chất xơ: ' + (formatNumericDisplay(ing.fiber) !== null ? formatNumericDisplay(ing.fiber) + 'g' : 'Chưa có') + '?';
+
+        CookMateUI.showConfirm(summary, function () {
+          CookMateStorage.verifyAdminIngredient(ing.id, {}).then(function (res) {
+            var rc = Number((res && res.recalculatedRecipesCount) || 0);
+            CookMateUI.showToast('Đã xác thực "' + ing.name + '"' + (rc > 0 ? ' và tính lại ' + rc + ' công thức liên quan.' : '.'), 'success', 4000);
+            loadIngredients({ silent: true });
+          }).catch(function (err) {
+            CookMateUI.showToast((err && err.message) || 'Không thể xác thực nguyên liệu.', 'error');
+          });
+        });
+      }
+
+      function openRejectIngredientModal(ing) {
+        if (!ing) return;
+        var content =
+          '<p class="text-sm mb-3">Từ chối dữ liệu dinh dưỡng của nguyên liệu <strong>' + escapeHtml(ing.name) + '</strong>. Các công thức sử dụng sẽ không dùng số liệu bị từ chối.</p>' +
+          '<div class="quick-reason-chips mb-3">' +
+            '<button type="button" class="btn btn-sm btn-ghost border js-rej-chip" data-reason="Nguồn tham khảo không đáng tin cậy hoặc sai món.">Nguồn không chuẩn</button>' +
+            '<button type="button" class="btn btn-sm btn-ghost border js-rej-chip" data-reason="Giá trị dinh dưỡng bất hợp lý so với thực tế.">Số liệu bất hợp lý</button>' +
+            '<button type="button" class="btn btn-sm btn-ghost border js-rej-chip" data-reason="Sai đơn vị gốc (g/ml).">Sai đơn vị gốc</button>' +
+          '</div>' +
+          '<div class="form-group mb-0">' +
+            '<label class="form-label" for="ingRejectReasonInput">Lý do từ chối <span class="required">*</span></label>' +
+            '<textarea id="ingRejectReasonInput" class="form-input form-textarea" rows="3" placeholder="Nhập lý do từ chối dữ liệu..."></textarea>' +
+          '</div>';
+
+        var modalHandle = CookMateUI.showModal({
+          title: 'Từ chối dữ liệu dinh dưỡng',
+          content: content,
+          footer:
+            '<button type="button" class="btn btn-secondary" id="ingRejCancelBtn">Hủy</button>' +
+            '<button type="button" class="btn btn-danger" id="ingRejConfirmBtn"><i class="fa-solid fa-ban"></i> Xác nhận từ chối</button>',
+          size: 'small'
+        });
+
+        var m = modalHandle.modal;
+        var reasonEl = m.querySelector('#ingRejectReasonInput');
+        m.querySelector('#ingRejCancelBtn').addEventListener('click', modalHandle.close);
+        m.querySelectorAll('.js-rej-chip').forEach(function (chip) {
+          chip.addEventListener('click', function () {
+            reasonEl.value = chip.getAttribute('data-reason') || '';
+          });
+        });
+        m.querySelector('#ingRejConfirmBtn').addEventListener('click', function () {
+          var reason = (reasonEl.value || '').trim();
+          if (!reason) {
+            CookMateUI.showToast('Vui lòng nhập lý do từ chối.', 'warning');
+            return;
+          }
+          var confirmBtn = m.querySelector('#ingRejConfirmBtn');
+          confirmBtn.disabled = true;
+          confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang xử lý...';
+          CookMateStorage.rejectAdminIngredient(ing.id, reason).then(function (res) {
+            modalHandle.close();
+            var rc = Number((res && res.recalculatedRecipesCount) || 0);
+            CookMateUI.showToast('Đã từ chối dữ liệu "' + ing.name + '"' + (rc > 0 ? ' và cập nhật ' + rc + ' công thức.' : '.'), 'warning', 4000);
+            loadIngredients({ silent: true });
+          }).catch(function (err) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = '<i class="fa-solid fa-ban"></i> Xác nhận từ chối';
+            CookMateUI.showToast((err && err.message) || 'Không thể từ chối nguyên liệu.', 'error');
+          });
+        });
+      }
+
+      function handleRetryLookup(ingredientId, btnEl, onDone) {
+        var origHtml = btnEl ? btnEl.innerHTML : '';
+        if (btnEl) {
+          btnEl.disabled = true;
+          btnEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        }
+        CookMateStorage.retryIngredientLookup(ingredientId).then(function (res) {
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = origHtml;
+          }
+          var status = (res && (res.lookupStatus || (res.ingredient && res.ingredient.nutritionStatus))) || '';
+          var rc = Number((res && res.recalculatedRecipesCount) || 0);
+          if (status === 'pending_verification' || status === 'verified' || (res && res.ok)) {
+            CookMateUI.showToast(
+              (res && res.message ? res.message : 'Tra cứu lại thành công (Chờ Admin xác thực).') +
+              (rc > 0 ? ' Đã tính lại ' + rc + ' công thức.' : ''),
+              'success',
+              4500
+            );
+          } else {
+            CookMateUI.showToast(
+              (res && res.message) || 'Tra cứu lại không tìm thấy nguồn tin cậy.',
+              'warning',
+              4500
+            );
+          }
+          loadIngredients({ silent: true }).then(function () {
+            if (typeof onDone === 'function') onDone(res);
+          });
+        }).catch(function (err) {
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.innerHTML = origHtml;
+          }
+          CookMateUI.showToast((err && err.message) || 'Lỗi khi tra cứu lại nguyên liệu.', 'error');
+        });
+      }
+
+      function handleDeleteIngredient(ing) {
+        if (!ing) return;
+        CookMateUI.showConfirm('Bạn có chắc muốn xóa nguyên liệu "' + ing.name + '"?', function () {
+          CookMateStorage.deleteAdminIngredient(ing.id).then(function () {
+            CookMateUI.showToast('Đã xóa nguyên liệu "' + ing.name + '" thành công.', 'success');
+            loadIngredients({ silent: true });
+          }).catch(function (err) {
+            CookMateUI.showToast((err && err.message) || 'Không thể xóa nguyên liệu (có thể đang được món ăn gốc tham chiếu).', 'error', 4500);
+          });
+        });
+      }
+
+      function openClarifyModal(recipeId, recipeTitle, ingredientId, ingredientName) {
+        var defaultMsg = ingredientName
+          ? ('Vui lòng kiểm tra và làm rõ định lượng (g/ml) hoặc tên nguyên liệu "' + ingredientName + '" trong công thức để hệ thống tính dinh dưỡng chính xác.')
+          : 'Vui lòng làm rõ định lượng (g, kg, ml, l) và tên nguyên liệu trong công thức để hoàn tất dữ liệu dinh dưỡng.';
+
+        var content =
+          '<p class="text-sm mb-3">Gửi thông báo yêu cầu tác giả công thức <strong>' + escapeHtml(recipeTitle || ('#' + recipeId)) + '</strong> bổ sung/chỉnh sửa thông tin nguyên liệu.</p>' +
+          '<div class="form-group mb-0">' +
+            '<label class="form-label" for="clarifyMessageInput">Nội dung yêu cầu làm rõ <span class="required">*</span></label>' +
+            '<textarea id="clarifyMessageInput" class="form-input form-textarea" rows="4">' + escapeHtml(defaultMsg) + '</textarea>' +
+          '</div>';
+
+        var modalHandle = CookMateUI.showModal({
+          title: 'Yêu cầu tác giả làm rõ',
+          content: content,
+          footer:
+            '<button type="button" class="btn btn-secondary" id="clarifyCancelBtn">Hủy</button>' +
+            '<button type="button" class="btn btn-primary" id="clarifySendBtn"><i class="fa-solid fa-paper-plane"></i> Gửi yêu cầu</button>',
+          size: 'small'
+        });
+
+        var m = modalHandle.modal;
+        var msgInput = m.querySelector('#clarifyMessageInput');
+        m.querySelector('#clarifyCancelBtn').addEventListener('click', modalHandle.close);
+        m.querySelector('#clarifySendBtn').addEventListener('click', function () {
+          var message = (msgInput.value || '').trim();
+          if (!message) {
+            CookMateUI.showToast('Vui lòng nhập nội dung yêu cầu.', 'warning');
+            return;
+          }
+          var sendBtn = m.querySelector('#clarifySendBtn');
+          sendBtn.disabled = true;
+          sendBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi...';
+          CookMateStorage.requestRecipeClarification(recipeId, message, ingredientId || null).then(function () {
+            modalHandle.close();
+            CookMateUI.showToast('Đã gửi yêu cầu làm rõ đến tác giả công thức.', 'success');
+          }).catch(function (err) {
+            sendBtn.disabled = false;
+            sendBtn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Gửi yêu cầu';
+            CookMateUI.showToast((err && err.message) || 'Không thể gửi yêu cầu làm rõ.', 'error');
+          });
+        });
+      }
+
+      function bindPageEvents() {
+        var tabsEl = document.getElementById('adminIngFilterTabs');
+        if (tabsEl) {
+          tabsEl.addEventListener('click', function (e) {
+            var btn = e.target.closest('.tab-item[data-filter]');
+            if (!btn) return;
+            var newFilter = btn.getAttribute('data-filter') || 'all';
+            if (newFilter === currentFilter) return;
+            currentFilter = newFilter;
+            updateFilterTabsUI(null);
+            loadIngredients();
+          });
+        }
+
+        var searchEl = document.getElementById('ingSearchInput');
+        if (searchEl) {
+          searchEl.addEventListener('input', function () {
+            currentQuery = searchEl.value.trim();
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(function () {
+              loadIngredients({ silent: true });
+            }, 250);
+          });
+        }
+
+        var catEl = document.getElementById('ingCategoryFilter');
+        if (catEl) {
+          catEl.addEventListener('change', function () {
+            currentCategory = catEl.value || 'all';
+            renderIngredientTable();
+          });
+        }
+
+        var tbody = document.getElementById('ingredientTableBody');
+        if (tbody) {
+          tbody.addEventListener('click', function (e) {
+            var btn = e.target.closest('button[data-action]');
+            if (!btn) return;
+            var action = btn.getAttribute('data-action');
+            var id = Number(btn.getAttribute('data-id'));
+            var ing = findIngredientById(id);
+            if (action === 'inspect') {
+              openInspectModal(id);
+            } else if (action === 'edit' && ing) {
+              openIngredientFormModal(ing);
+            } else if (action === 'verify' && ing) {
+              handleVerifyIngredient(ing);
+            } else if (action === 'reject' && ing) {
+              openRejectIngredientModal(ing);
+            } else if (action === 'retry') {
+              handleRetryLookup(id, btn);
+            } else if (action === 'delete' && ing) {
+              handleDeleteIngredient(ing);
+            }
+          });
+        }
+      }
+
+      function applyInitialUrlParams() {
+        var params = new URLSearchParams(window.location.search);
+        var f = params.get('filter');
+        var q = params.get('q');
+        var ingId = params.get('ingredientId');
+        if (f && STATUS_META[f] || f === 'all' || f === 'missing_data') {
+          currentFilter = f;
+        }
+        if (q) {
+          currentQuery = q;
+          var searchEl = document.getElementById('ingSearchInput');
+          if (searchEl) searchEl.value = q;
+        }
+        return ingId ? Number(ingId) : null;
+      }
+
+      window.checkAdminAuth = checkAdminAuth;
+      window.openAddIngredientModal = function () {
+        openIngredientFormModal(null);
+      };
+      window.refreshAdminIngredients = function () {
+        loadIngredients();
+      };
+
+      document.addEventListener('DOMContentLoaded', function () {
+        if (!checkAdminAuth()) return;
+        updatePendingBadge();
+        bindPageEvents();
+        var inspectId = applyInitialUrlParams();
+        loadIngredients().then(function () {
+          if (inspectId) {
+            openInspectModal(inspectId);
+          }
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

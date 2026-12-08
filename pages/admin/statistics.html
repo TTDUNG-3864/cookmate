@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Thống kê & Báo cáo | CookMate Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="../../assets/css/variables.css">
+  <link rel="stylesheet" href="../../assets/css/reset.css">
+  <link rel="stylesheet" href="../../assets/css/base.css">
+  <link rel="stylesheet" href="../../assets/css/layout.css">
+  <link rel="stylesheet" href="../../assets/css/components.css">
+  <link rel="stylesheet" href="../../assets/css/pages.css">
+  <link rel="stylesheet" href="../../assets/css/admin.css">
+  <link rel="stylesheet" href="../../assets/css/responsive.css">
+  <script src="../../assets/js/admin-guard.js"></script>
+  <script>
+    (function() {
+      var isClosed = sessionStorage.getItem('cookmate_sidebar_closed') === 'true' ||
+                     sessionStorage.getItem('cookmate_sidebar_collapsed') === 'true';
+      if (isClosed && window.innerWidth >= 1024) {
+        document.documentElement.classList.add('sidebar-is-closed');
+      }
+    })();
+  </script>
+</head>
+<body data-admin-page="statistics">
+
+  <div class="admin-layout">
+    
+    <!-- Sidebar -->
+    <aside class="admin-sidebar" id="adminSidebar">
+      <div class="admin-sidebar__header">
+        <a href="index.html" class="admin-sidebar__logo">
+          <i class="fa-solid fa-utensils"></i>
+          <span>CookMate</span>
+        </a>
+        <span class="admin-sidebar__badge">Admin</span>
+        <button class="admin-sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Đóng menu sidebar" title="Đóng menu sidebar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <nav class="admin-sidebar__nav">
+        <!-- Nút Xem website CookMate ở đầu Sidebar -->
+        <div class="admin-sidebar__top-action">
+          <a href="../../index.html" class="admin-sidebar__link admin-sidebar__link--website" id="btnViewWebsite" data-tooltip="Xem website CookMate" title="Xem website CookMate">
+            <i class="fa-solid fa-globe"></i>
+            <span>Xem website CookMate</span>
+          </a>
+        </div>
+        <div class="admin-sidebar__divider"></div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Hệ thống</div>
+          <a href="index.html" class="admin-sidebar__link" data-tooltip="Tổng quan" title="Tổng quan">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Tổng quan</span>
+          </a>
+          <a href="statistics.html" class="admin-sidebar__link active" data-tooltip="Thống kê & Báo cáo" title="Thống kê & Báo cáo">
+            <i class="fa-solid fa-chart-line"></i>
+            <span>Thống kê & Báo cáo</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Kiểm duyệt & Biên tập</div>
+          <a href="approve-recipes.html" class="admin-sidebar__link" data-tooltip="Duyệt công thức" title="Duyệt công thức">
+            <i class="fa-solid fa-clipboard-check"></i>
+            <span>Duyệt công thức</span>
+            <span class="badge badge-warning text-xs ml-auto" id="sidebarPendingBadge" style="display:none">0</span>
+          </a>
+          <a href="recipe-form.html" class="admin-sidebar__link" data-tooltip="Thêm công thức" title="Thêm công thức">
+            <i class="fa-solid fa-circle-plus"></i>
+            <span>Thêm công thức</span>
+          </a>
+          <a href="recipes.html" class="admin-sidebar__link" data-tooltip="Quản lý Công thức" title="Quản lý Công thức">
+            <i class="fa-solid fa-book-open"></i>
+            <span>Quản lý Công thức</span>
+          </a>
+          <a href="categories.html" class="admin-sidebar__link" data-tooltip="Quản lý Danh mục" title="Quản lý Danh mục">
+            <i class="fa-solid fa-layer-group"></i>
+            <span>Quản lý Danh mục</span>
+          </a>
+          <a href="ingredients.html" class="admin-sidebar__link" data-tooltip="Quản lý Nguyên liệu" title="Quản lý Nguyên liệu">
+            <i class="fa-solid fa-carrot"></i>
+            <span>Quản lý Nguyên liệu</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Người dùng & Tương tác</div>
+          <a href="accounts.html" class="admin-sidebar__link" data-tooltip="Quản lý Tài khoản" title="Quản lý Tài khoản">
+            <i class="fa-solid fa-users"></i>
+            <span>Quản lý Tài khoản</span>
+          </a>
+          <a href="comments.html" class="admin-sidebar__link" data-tooltip="Quản lý Bình luận" title="Quản lý Bình luận">
+            <i class="fa-solid fa-comments"></i>
+            <span>Quản lý Bình luận</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="admin-sidebar__footer">
+        <div class="admin-sidebar__user">
+          <div class="user-avatar" id="adminUserAvatar">A</div>
+          <div>
+            <div class="admin-sidebar__user-name" id="adminUserName">Admin</div>
+            <div class="admin-sidebar__user-role">Quản trị viên</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="admin-sidebar__backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Main Content -->
+    <main class="admin-main">
+      <header class="admin-header">
+        <h1 class="admin-header__title">Báo cáo & Thống kê Dữ liệu CookMate</h1>
+      </header>
+
+      <div class="admin-content">
+        
+        <div class="mb-6 flex-between flex-wrap gap-3">
+          <div>
+            <h2 class="admin-content__title">Phân tích hệ sinh thái</h2>
+            <p class="admin-content__subtitle">Báo cáo tổng hợp số liệu công thức, phân bố độ khó và tương tác người dùng.</p>
+          </div>
+          <span class="badge badge-primary text-xs">
+            <i class="fa-solid fa-rotate mr-1"></i> Cập nhật thời gian thực
+          </span>
+        </div>
+
+        <!-- 4 KPI Metrics -->
+        <div class="dashboard-stats">
+          <div class="stat-card">
+            <div class="stat-card__icon" style="background-color: var(--primary); color: white;">
+              <i class="fa-solid fa-fire"></i>
+            </div>
+            <div class="stat-card__content">
+              <span class="stat-card__label">Tổng lượt xem món</span>
+              <span class="stat-card__value" id="kpiTotalViews">0</span>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-card__icon" style="background-color: #2E7D4F; color: white;">
+              <i class="fa-solid fa-heart"></i>
+            </div>
+            <div class="stat-card__content">
+              <span class="stat-card__label">Lượt yêu thích</span>
+              <span class="stat-card__value" id="kpiFavorites">0</span>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-card__icon" style="background-color: #3B82F6; color: white;">
+              <i class="fa-solid fa-comments"></i>
+            </div>
+            <div class="stat-card__content">
+              <span class="stat-card__label">Tổng bình luận</span>
+              <span class="stat-card__value" id="kpiComments">0</span>
+            </div>
+          </div>
+
+          <div class="stat-card">
+            <div class="stat-card__icon" style="background-color: #EAB308; color: white;">
+              <i class="fa-solid fa-star"></i>
+            </div>
+            <div class="stat-card__content">
+              <span class="stat-card__label">Đánh giá trung bình</span>
+              <span class="stat-card__value" id="kpiAvgRating">4.8 / 5</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Charts Grid (2 columns: Category distribution + Difficulty distribution) -->
+        <div class="grid grid-2 gap-6 mb-8">
+          
+          <!-- Category Breakdown Bar Chart -->
+          <div class="admin-card">
+            <div class="admin-card__header">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-chart-column text-primary mr-1"></i> Phân bố Công thức theo Danh mục
+              </h3>
+            </div>
+            <div class="admin-card__body space-y-4" id="categoryBarsContainer">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+          <!-- Difficulty Breakdown Bar Chart -->
+          <div class="admin-card">
+            <div class="admin-card__header">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-signal text-primary mr-1"></i> Phân bố theo Cấp độ Thực hiện
+              </h3>
+            </div>
+            <div class="admin-card__body space-y-5" id="difficultyBarsContainer">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+
+        </div>
+
+        <!-- Top Ranking Tables (2 columns: Most viewed & Most commented) -->
+        <div class="grid grid-2 gap-6">
+          
+          <!-- Top 5 Most Viewed -->
+          <div class="admin-card">
+            <div class="admin-card__header">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-trophy text-warning mr-1"></i> Top 5 Công thức Xem nhiều nhất
+              </h3>
+            </div>
+            <div class="admin-card__body admin-card__body--flush">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Tên món ăn</th>
+                      <th>Lượt xem</th>
+                      <th>Độ khó</th>
+                    </tr>
+                  </thead>
+                  <tbody id="topViewsTable"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- Top 5 Most Commented -->
+          <div class="admin-card">
+            <div class="admin-card__header">
+              <h3 class="admin-card__title">
+                <i class="fa-solid fa-comment-dots text-info mr-1"></i> Top 5 Món Thảo luận Sôi nổi nhất
+              </h3>
+            </div>
+            <div class="admin-card__body admin-card__body--flush">
+              <div class="table-responsive">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Tên món ăn</th>
+                      <th>Bình luận</th>
+                      <th>Đánh giá</th>
+                    </tr>
+                  </thead>
+                  <tbody id="topCommentsTable"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    </main>
+
+  </div>
+
+  <script src="../../assets/js/utils.js"></script>
+  <script src="../../assets/js/data/categories.js"></script>
+  <script src="../../assets/js/data/ingredients.js"></script>
+  <script src="../../assets/js/data/users.js"></script>
+  <script src="../../assets/js/data/recipes.js"></script>
+  <script src="../../assets/js/storage.js"></script>
+  <script src="../../assets/js/components.js"></script>
+  <script src="../../assets/js/navigation.js"></script>
+  <script src="../../assets/js/app.js"></script>
+  <script src="../../assets/js/admin-shell.js"></script>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function() {
+      if (!checkAdminAuth()) return;
+      setupSidebar();
+      renderStatistics();
+      updatePendingBadge();
+    });
+
+    function checkAdminAuth() {
+      if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
+        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/statistics.html');
+        return false;
+      }
+      var user = CookMateStorage.getCurrentUser();
+      if (!user || user.role !== 'admin') {
+        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/statistics.html');
+        return false;
+      }
+      var nameEl = document.getElementById('adminUserName');
+      var avatarEl = document.getElementById('adminUserAvatar');
+      if (nameEl) nameEl.textContent = user.name;
+      if (avatarEl) avatarEl.textContent = user.name.charAt(0).toUpperCase();
+      return true;
+    }
+
+    function updatePendingBadge() {
+      var sideBadge = document.getElementById('sidebarPendingBadge');
+      if (sideBadge && CookMateStorage.getPendingRecipes) {
+        var count = CookMateStorage.getPendingRecipes().length;
+        sideBadge.textContent = count;
+        sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+      }
+    }
+
+    function setupSidebar() {
+      // Quản lý đồng bộ bởi AdminShell (assets/js/admin-shell.js)
+    }
+
+    function renderStatistics() {
+      var recipes = CookMateStorage.getAllRecipes();
+      var categories = CookMateStorage.getAllCategories();
+      var comments = CookMateStorage.getAllComments();
+      var favorites = CookMateStorage.getFavorites();
+
+      // 1. KPI
+      var totalViews = recipes.reduce(function(acc, r) { return acc + (r.views || 0); }, 0);
+      var avgRating = (recipes.reduce(function(acc, r) { return acc + (r.rating || 4.8); }, 0) / (recipes.length || 1)).toFixed(1);
+
+      var stats = CookMateStorage.getStatistics ? CookMateStorage.getStatistics() : {};
+      document.getElementById('kpiTotalViews').textContent = formatNumber(totalViews);
+      document.getElementById('kpiFavorites').textContent = formatNumber(Number(stats.totalFavorites != null ? stats.totalFavorites : favorites.length));
+      document.getElementById('kpiComments').textContent = comments.length;
+      document.getElementById('kpiAvgRating').textContent = avgRating + ' / 5.0';
+
+      // 2. Phân bố theo Danh mục
+      var catContainer = document.getElementById('categoryBarsContainer');
+      var totalRecipes = recipes.length || 1;
+
+      catContainer.innerHTML = categories.map(function(cat) {
+        var count = recipes.filter(function(r) { return r.categoryId === cat.id; }).length;
+        var percent = Math.round((count / totalRecipes) * 100);
+
+        return `
+          <div class="stat-progress-item">
+            <div class="flex-between text-xs font-semibold mb-1">
+              <span><i class="fa-solid ${cat.icon || 'fa-utensils'} mr-1 text-primary"></i> ${escapeHtml(cat.name)}</span>
+              <span><strong>${count} món</strong> (${percent}%)</span>
+            </div>
+            <div class="w-full bg-light rounded-full h-2.5 overflow-hidden">
+              <div class="h-full rounded-full transition-all" style="width: ${percent}%; background-color: var(--primary);"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 3. Phân bố theo Độ khó
+      var diffContainer = document.getElementById('difficultyBarsContainer');
+      var easyCount = recipes.filter(function(r) { return r.difficulty === 'Dễ'; }).length;
+      var medCount = recipes.filter(function(r) { return r.difficulty === 'Trung bình'; }).length;
+      var hardCount = recipes.filter(function(r) { return r.difficulty === 'Khó'; }).length;
+
+      var diffs = [
+        { name: 'Dễ thực hiện', count: easyCount, color: '#16A34A', percent: Math.round((easyCount / totalRecipes) * 100) },
+        { name: 'Trung bình', count: medCount, color: '#F59E0B', percent: Math.round((medCount / totalRecipes) * 100) },
+        { name: 'Khó / Công phu', count: hardCount, color: '#DC2626', percent: Math.round((hardCount / totalRecipes) * 100) }
+      ];
+
+      diffContainer.innerHTML = diffs.map(function(d) {
+        return `
+          <div class="stat-progress-item">
+            <div class="flex-between text-xs font-semibold mb-1">
+              <span>${d.name}</span>
+              <span><strong>${d.count} món</strong> (${d.percent}%)</span>
+            </div>
+            <div class="w-full bg-light rounded-full h-3 overflow-hidden">
+              <div class="h-full rounded-full transition-all" style="width: ${d.percent}%; background-color: ${d.color};"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // 4. Top 5 xem nhiều nhất
+      var topViews = recipes.slice().sort(function(a, b) {
+        return (b.views || 0) - (a.views || 0);
+      }).slice(0, 5);
+
+      document.getElementById('topViewsTable').innerHTML = topViews.map(function(r, idx) {
+        return `
+          <tr>
+            <td><strong>#${idx + 1}</strong></td>
+            <td>
+              <a href="../recipe-detail.html?id=${r.id}" class="text-primary font-bold text-xs" target="_blank">
+                ${escapeHtml(r.title)}
+              </a>
+            </td>
+            <td><strong>${formatNumber(r.views || 0)}</strong></td>
+            <td>
+              <span class="badge ${r.difficulty === 'Dễ' ? 'badge-success' : (r.difficulty === 'Khó' ? 'badge-danger' : 'badge-warning')} text-[10px]">
+                ${escapeHtml(r.difficulty || 'Dễ')}
+              </span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      // 5. Top 5 bình luận nhiều nhất
+      var topComments = recipes.slice().map(function(r) {
+        var commentCount = (r.comments ? r.comments.length : 0) + CookMateStorage.getCommentsForRecipe(r.id).length;
+        return Object.assign({}, r, { commentTotal: commentCount });
+      }).sort(function(a, b) {
+        return b.commentTotal - a.commentTotal;
+      }).slice(0, 5);
+
+      document.getElementById('topCommentsTable').innerHTML = topComments.map(function(r, idx) {
+        return `
+          <tr>
+            <td><strong>#${idx + 1}</strong></td>
+            <td>
+              <a href="../recipe-detail.html?id=${r.id}" class="text-primary font-bold text-xs" target="_blank">
+                ${escapeHtml(r.title)}
+              </a>
+            </td>
+            <td><strong>${r.commentTotal}</strong> bình luận</td>
+            <td class="text-xs text-warning">
+              <i class="fa-solid fa-star"></i> ${r.rating || 4.8}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+  </script>
+</body>
+</html>
