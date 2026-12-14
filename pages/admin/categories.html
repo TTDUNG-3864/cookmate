@@ -89,6 +89,10 @@
             <i class="fa-solid fa-carrot"></i>
             <span>Quản lý Nguyên liệu</span>
           </a>
+          <a href="translations.html" class="admin-sidebar__link" data-tooltip="Quản lý bản dịch" title="Quản lý bản dịch">
+            <i class="fa-solid fa-language"></i>
+            <span>Quản lý bản dịch</span>
+          </a>
         </div>
 
         <div class="admin-sidebar__section">
@@ -105,7 +109,7 @@
 
         <div class="admin-sidebar__section">
           <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
-          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" data-action="logout" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span>Đăng xuất</span>
           </button>
@@ -130,7 +134,7 @@
       <header class="admin-header">
         <h1 class="admin-header__title">Quản lý Danh mục món ăn</h1>
         <div class="admin-header__actions">
-          <button type="button" class="btn btn-primary btn-sm" onclick="openAddCategoryModal()">
+          <button type="button" class="btn btn-primary btn-sm" id="addCategoryBtn">
             <i class="fa-solid fa-plus"></i> Thêm danh mục
           </button>
         </div>
@@ -189,6 +193,26 @@
     document.addEventListener('DOMContentLoaded', function() {
       if (!checkAdminAuth()) return;
       setupSidebar();
+      var addCatBtn = document.getElementById('addCategoryBtn');
+      if (addCatBtn) addCatBtn.addEventListener('click', openAddCategoryModal);
+      var catTbody = document.getElementById('categoryTableBody');
+      if (catTbody && !catTbody.dataset.bound) {
+        catTbody.dataset.bound = '1';
+        catTbody.addEventListener('click', function(ev) {
+          var editBtn = ev.target && ev.target.closest ? ev.target.closest('[data-edit-category-id]') : null;
+          if (editBtn) {
+            openEditCategoryModal(Number(editBtn.getAttribute('data-edit-category-id')));
+            return;
+          }
+          var delBtn = ev.target && ev.target.closest ? ev.target.closest('[data-delete-category-id]') : null;
+          if (delBtn) {
+            deleteCategory(
+              Number(delBtn.getAttribute('data-delete-category-id')),
+              delBtn.getAttribute('data-delete-category-name') || ''
+            );
+          }
+        });
+      }
       loadCategories();
       renderCategoryTable();
       updatePendingBadge();
@@ -269,10 +293,10 @@
             </td>
             <td>
               <div class="flex items-center gap-1">
-                <button type="button" class="btn btn-ghost btn-sm text-info" title="Sửa" onclick="openEditCategoryModal(${cat.id})">
+                <button type="button" class="btn btn-ghost btn-sm text-info" title="Sửa" data-edit-category-id="${cat.id}">
                   <i class="fa-solid fa-pen-to-square"></i>
                 </button>
-                <button type="button" class="btn btn-ghost btn-sm text-danger" title="Xóa" onclick="deleteCategory(${cat.id}, '${escapeHtml(cat.name).replace(/'/g, "\\'")}')">
+                <button type="button" class="btn btn-ghost btn-sm text-danger" title="Xóa" data-delete-category-id="${cat.id}" data-delete-category-name="${escapeHtml(cat.name)}">
                   <i class="fa-solid fa-trash"></i>
                 </button>
               </div>
@@ -304,7 +328,7 @@
         title: 'Thêm Danh mục Món ăn Mới',
         content: content,
         footer: `
-          <button type="button" class="btn btn-secondary" onclick="document.getElementById('cookmate-modal').remove()">Hủy</button>
+          <button type="button" class="btn btn-secondary" data-dismiss-modal="cookmate-modal">Hủy</button>
           <button type="button" class="btn btn-primary" id="saveCatBtn">Lưu danh mục</button>
         `,
         size: 'medium'
@@ -363,7 +387,7 @@
         title: 'Chỉnh sửa Danh mục: ' + cat.name,
         content: content,
         footer: `
-          <button type="button" class="btn btn-secondary" onclick="document.getElementById('cookmate-modal').remove()">Hủy</button>
+          <button type="button" class="btn btn-secondary" data-dismiss-modal="cookmate-modal">Hủy</button>
           <button type="button" class="btn btn-primary" id="updateCatBtn">Cập nhật</button>
         `,
         size: 'medium'

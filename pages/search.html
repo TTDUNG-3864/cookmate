@@ -15,36 +15,177 @@
   <link rel="stylesheet" href="../assets/css/components.css">
   <link rel="stylesheet" href="../assets/css/pages.css">
   <link rel="stylesheet" href="../assets/css/responsive.css">
+  <style>
+    .search-autocomplete-dropdown {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      right: 0;
+      background: #ffffff;
+      border: 1px solid var(--border, #E7E5E4);
+      border-radius: 14px;
+      box-shadow: 0 12px 28px rgba(41, 37, 36, 0.14);
+      padding: 6px;
+      z-index: 90;
+      max-height: 280px;
+      overflow-y: auto;
+      text-align: left;
+    }
+    .search-autocomplete-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      padding: 8px 12px;
+      border: none;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--text, #292524);
+      font-family: inherit;
+      font-size: 0.875rem;
+      text-align: left;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+    .search-autocomplete-item:hover,
+    .search-autocomplete-item.is-active {
+      background: #FFF7ED;
+    }
+    .search-autocomplete-sub {
+      color: var(--text-secondary, #78716C);
+      font-weight: 400;
+      font-size: 0.8rem;
+    }
+    .search-autocomplete-type {
+      font-size: 0.72rem;
+      color: var(--text-secondary, #78716C);
+      background: #F5F5F4;
+      padding: 2px 8px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+    .clarification-box {
+      max-width: 760px;
+      margin: 14px auto 0;
+      padding: 12px 16px;
+      background: #FFFBEB;
+      border: 1px solid #FDE68A;
+      border-radius: 14px;
+      text-align: left;
+    }
+    .clarification-question {
+      font-size: 0.9rem;
+      color: #92400E;
+      margin: 0 0 8px;
+    }
+    .clarification-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .clarification-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid #F59E0B;
+      background: #FFFFFF;
+      color: #92400E;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .clarification-chip:hover {
+      background: #FEF3C7;
+      border-color: #D97706;
+    }
+    .ing-filter-wrap {
+      position: relative;
+    }
+    .ing-operator-toggle {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+      padding: 8px 10px;
+      background: #FAF8F5;
+      border: 1px solid var(--border-light, #E7E5E4);
+      border-radius: 10px;
+      font-size: 0.8rem;
+    }
+    .ing-operator-option {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      color: var(--text, #292524);
+    }
+    .selected-ing-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .selected-ing-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #FFF7ED;
+      border: 1px solid #FED7AA;
+      color: #C2410C;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .selected-ing-chip button {
+      border: none;
+      background: transparent;
+      color: #C2410C;
+      cursor: pointer;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+    }
+  </style>
 </head>
 <body>
   <header class="site-header" id="siteHeader"></header>
 
   <main class="search-page py-8">
     <div class="container">
-      
+
       <!-- Search Input Header Card -->
       <div class="search-hero-box">
         <div class="search-hero-title-area">
-          <span class="badge badge-primary"><i class="fa-solid fa-magnifying-glass"></i> Tra cứu ẩm thực CookMate</span>
+          <span class="badge badge-primary"><i class="fa-solid fa-magnifying-glass"></i> Tra cứu song ngữ Việt – Anh CookMate</span>
           <h1 class="search-hero-title">Tìm kiếm công thức món ngon</h1>
-          <p class="search-hero-desc">Tra cứu nhanh theo tên món ăn hoặc nguyên liệu có sẵn trong tủ lạnh nhà bạn.</p>
+          <p class="search-hero-desc">Tra cứu nhanh bằng tiếng Việt (có dấu/không dấu) hoặc tiếng Anh theo tên món ăn hay nguyên liệu từ kho công thức CookMate.</p>
         </div>
 
-        <form class="search-main-form" id="searchForm" onsubmit="handleSearchSubmit(event)">
+        <form class="search-main-form" id="searchForm">
           <div class="search-input-wrapper">
             <i class="fa-solid fa-magnifying-glass search-icon"></i>
-            <input type="text" id="searchInput" class="search-input" placeholder="Nhập tên món ăn hoặc nguyên liệu (vd: thịt bò, gà, cà chua, bún)..." autocomplete="off">
-            <button type="button" class="btn-clear-search" id="clearSearchBtn" onclick="clearSearchInput()" style="display:none;" title="Xóa từ khóa">
+            <input type="text" id="searchInput" class="search-input" placeholder="Nhập tên món (VD: Phở bò, Pho, Ốc xào sả ớt, Lemongrass)..." autocomplete="off" aria-autocomplete="list" aria-controls="searchAutocompleteDropdown">
+            <button type="button" class="btn-clear-search" id="clearSearchBtn" style="display:none;" title="Xóa từ khóa">
               <i class="fa-solid fa-xmark"></i>
             </button>
+            <div id="searchAutocompleteDropdown" class="search-autocomplete-dropdown" role="listbox" hidden></div>
           </div>
           <button type="submit" class="btn btn-primary search-submit-btn">
             <i class="fa-solid fa-magnifying-glass"></i> Tìm kiếm
           </button>
-          <button type="button" class="btn btn-secondary search-reset-btn" onclick="resetAllFilters()">
+          <button type="button" class="btn btn-secondary search-reset-btn" data-search-action="reset">
             <i class="fa-solid fa-rotate-left"></i> Đặt lại
           </button>
         </form>
+
+        <!-- Ambiguity Clarification Chips -->
+        <div id="clarificationBanner" class="clarification-box" style="display:none;" aria-live="polite"></div>
 
         <!-- Luồng rẽ nhánh: Thông báo kiểm tra từ khóa -->
         <div id="searchNotice" class="search-notice mt-4" style="display:none;"></div>
@@ -52,19 +193,39 @@
 
       <!-- Main Search Layout: Filters + Results -->
       <div class="search-layout">
-        
+
         <!-- Left: Filters Sidebar -->
         <aside class="search-sidebar" id="searchSidebar">
           <div class="filter-card">
             <div class="filter-card-header">
               <h3><i class="fa-solid fa-sliders text-primary"></i> Bộ lọc nâng cao</h3>
-              <button type="button" class="btn-link text-xs text-secondary" onclick="resetAllFilters()">Xóa lọc</button>
+              <button type="button" class="btn-link text-xs text-secondary" data-search-action="reset">Xóa lọc</button>
+            </div>
+
+            <!-- Filter: Nguyên liệu theo ID + AND/OR -->
+            <div class="filter-group">
+              <label for="ingredientFilterInput" class="filter-label">Lọc theo nguyên liệu (Việt / Anh)</label>
+              <div class="ing-filter-wrap">
+                <input type="text" id="ingredientFilterInput" class="form-input form-input-sm" placeholder="Thêm nguyên liệu (vd: Tỏi, Garlic)..." autocomplete="off">
+                <div id="ingAutocompleteDropdown" class="search-autocomplete-dropdown" role="listbox" hidden></div>
+              </div>
+              <div id="selectedIngredientsList" class="selected-ing-chips"></div>
+              <div class="ing-operator-toggle" id="ingredientOperatorGroup" role="radiogroup" aria-label="Điều kiện kết hợp nguyên liệu">
+                <label class="ing-operator-option">
+                  <input type="radio" name="ingredientOperator" value="AND" checked>
+                  <span>Có đủ tất cả nguyên liệu đã chọn (AND)</span>
+                </label>
+                <label class="ing-operator-option">
+                  <input type="radio" name="ingredientOperator" value="OR">
+                  <span>Có ít nhất 1 nguyên liệu (OR)</span>
+                </label>
+              </div>
             </div>
 
             <!-- Filter: Danh mục -->
             <div class="filter-group">
               <label for="filterCategory" class="filter-label">Danh mục món ăn</label>
-              <select id="filterCategory" class="form-select" onchange="applyFilters()">
+              <select id="filterCategory" class="form-select">
                 <option value="all">Tất cả danh mục</option>
               </select>
             </div>
@@ -72,7 +233,7 @@
             <!-- Filter: Dịp lễ -->
             <div class="filter-group">
               <label for="filterOccasion" class="filter-label">Dịp lễ / Sự kiện</label>
-              <select id="filterOccasion" class="form-select" onchange="applyFilters()">
+              <select id="filterOccasion" class="form-select">
                 <option value="all">Tất cả dịp lễ</option>
               </select>
             </div>
@@ -80,7 +241,7 @@
             <!-- Filter: Độ khó -->
             <div class="filter-group">
               <label for="filterDifficulty" class="filter-label">Độ khó thực hiện</label>
-              <select id="filterDifficulty" class="form-select" onchange="applyFilters()">
+              <select id="filterDifficulty" class="form-select">
                 <option value="all">Mọi cấp độ</option>
                 <option value="Dễ">Dễ</option>
                 <option value="Trung bình">Trung bình</option>
@@ -91,11 +252,11 @@
             <!-- Filter: Thời gian nấu -->
             <div class="filter-group">
               <label for="filterTime" class="filter-label">Thời gian chế biến</label>
-              <select id="filterTime" class="form-select" onchange="applyFilters()">
+              <select id="filterTime" class="form-select">
                 <option value="all">Mọi thời gian</option>
                 <option value="25">Nhanh (≤ 25 phút)</option>
                 <option value="45">Vừa phải (≤ 45 phút)</option>
-                <option value="long">Món hầm / Công phu (> 45 phút)</option>
+                <option value="long">Món hầm / Công phu (&gt; 45 phút)</option>
               </select>
             </div>
 
@@ -103,11 +264,11 @@
             <div class="filter-quick-box">
               <span class="text-xs font-bold text-secondary uppercase block mb-2">Gợi ý tìm kiếm nhanh:</span>
               <div class="flex flex-wrap gap-1.5">
-                <button type="button" class="btn btn-ghost btn-sm" onclick="quickSearchKeyword('Phở')">Phở bò / gà</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="quickSearchKeyword('Thịt kho')">Thịt kho</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="quickSearchKeyword('Canh chua')">Canh chua</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="quickSearchKeyword('Chay')">Món chay</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="quickSearchKeyword('Gà nướng')">Gà nướng</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-quick-keyword="Phở">Phở bò / gà</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-quick-keyword="Thịt kho">Thịt kho</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-quick-keyword="Canh chua">Canh chua</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-quick-keyword="Chay">Món chay</button>
+                <button type="button" class="btn btn-ghost btn-sm" data-quick-keyword="Lemongrass">Lemongrass</button>
               </div>
             </div>
 
@@ -121,9 +282,8 @@
               Đang tải kết quả...
             </div>
             <div class="search-sort-wrapper">
-              <button id="aiSearchBtn" type="button" class="btn btn-primary btn-sm" onclick="searchRecipesWithAI()">Tìm thêm bằng AI</button>
               <label for="searchSort" class="text-xs text-secondary mr-2">Sắp xếp:</label>
-              <select id="searchSort" class="form-select form-select-sm" onchange="applyFilters()">
+              <select id="searchSort" class="form-select form-select-sm">
                 <option value="relevance">Phù hợp nhất</option>
                 <option value="newest">Mới nhất</option>
                 <option value="views">Xem nhiều nhất</option>
@@ -131,8 +291,6 @@
               </select>
             </div>
           </div>
-
-          <section id="aiSearchResults" class="card p-4 mb-4" style="display:none" aria-live="polite"></section>
 
           <div class="recipe-grid" id="searchResultsGrid">
             <!-- Populated by JS -->
@@ -159,19 +317,61 @@
 
   <script>
     var currentKeyword = '';
+    var currentPage = 1;
+    var ITEMS_PER_PAGE = 12;
+    var selectedIngredients = [];
+    var currentOperator = 'AND';
+    var clarifiedNext = false;
+    var autocompleteCache = {};
+    var ingAutocompleteCache = {};
+    var mainSuggestItems = [];
+    var mainSuggestIndex = -1;
+    var mainSuggestSeq = 0;
+    var ingSuggestItems = [];
+    var ingSuggestSeq = 0;
+    var activeRequestToken = 0;
 
     document.addEventListener('DOMContentLoaded', function() {
+      var searchForm = document.getElementById('searchForm');
+      if (searchForm) searchForm.addEventListener('submit', handleSearchSubmit);
+      var clearBtn = document.getElementById('clearSearchBtn');
+      if (clearBtn) clearBtn.addEventListener('click', clearSearchInput);
+      document.querySelectorAll('input[name="ingredientOperator"]').forEach(function(r) {
+        r.addEventListener('change', onOperatorChange);
+      });
+      ['filterCategory', 'filterOccasion', 'filterDifficulty', 'filterTime', 'searchSort'].forEach(function(selId) {
+        var el = document.getElementById(selId);
+        if (el) el.addEventListener('change', onFilterChanged);
+      });
+      document.addEventListener('click', function(ev) {
+        var resetEl = ev.target && ev.target.closest ? ev.target.closest('[data-search-action="reset"]') : null;
+        if (resetEl) {
+          resetAllFilters();
+          return;
+        }
+        var kwEl = ev.target && ev.target.closest ? ev.target.closest('[data-quick-keyword]') : null;
+        if (kwEl) {
+          quickSearchKeyword(kwEl.getAttribute('data-quick-keyword') || '');
+          return;
+        }
+        var rmIngEl = ev.target && ev.target.closest ? ev.target.closest('[data-remove-ing-idx]') : null;
+        if (rmIngEl) {
+          removeSelectedIngredient(Number(rmIngEl.getAttribute('data-remove-ing-idx')));
+        }
+      });
+
       populateCategoryOptions();
       populateOccasionOptions();
 
-      // Check query param from URL (e.g. ?q=bò)
       var urlQuery = getQueryParam('q');
       var urlCat = getQueryParam('cat');
       var urlOcc = getQueryParam('occasion');
+      var urlIngIds = getQueryParam('ingredientIds');
+      var urlOp = getQueryParam('operator');
 
       var input = document.getElementById('searchInput');
       if (urlQuery && input) {
-        input.value = decodeURIComponent(urlQuery);
+        input.value = urlQuery;
         currentKeyword = input.value.trim();
         updateClearButton();
       }
@@ -186,9 +386,32 @@
         if (occSelect) occSelect.value = urlOcc;
       }
 
-      // Input listener to toggle clear button
+      if (urlOp && (urlOp.toUpperCase() === 'OR' || urlOp.toUpperCase() === 'AND')) {
+        currentOperator = urlOp.toUpperCase();
+        var opRadio = document.querySelector('input[name="ingredientOperator"][value="' + currentOperator + '"]');
+        if (opRadio) opRadio.checked = true;
+      }
+
+      if (urlIngIds) {
+        var allIngs = CookMateStorage.getAllIngredients ? CookMateStorage.getAllIngredients() : [];
+        urlIngIds.split(',').forEach(function(rawId) {
+          var idNum = parseInt(rawId, 10);
+          if (idNum > 0) {
+            var found = allIngs.find(function(x) { return Number(x.id) === idNum; });
+            selectedIngredients.push({ id: idNum, name: found ? found.name : ('Nguyên liệu #' + idNum) });
+          }
+        });
+        renderSelectedIngredientChips();
+      }
+
+      setupMainAutocomplete();
+      setupIngredientSelector();
+
       if (input) {
-        input.addEventListener('input', updateClearButton);
+        input.addEventListener('input', function() {
+          clarifiedNext = false;
+          updateClearButton();
+        });
       }
 
       applyFilters();
@@ -207,8 +430,11 @@
       if (input) {
         input.value = '';
         currentKeyword = '';
+        clarifiedNext = false;
         updateClearButton();
+        hideMainAutocomplete();
         input.focus();
+        currentPage = 1;
         applyFilters();
       }
     }
@@ -241,169 +467,904 @@
       });
     }
 
+    function hideMainAutocomplete() {
+      mainSuggestSeq++;
+      var dd = document.getElementById('searchAutocompleteDropdown');
+      if (dd) {
+        dd.hidden = true;
+        dd.innerHTML = '';
+      }
+      mainSuggestItems = [];
+      mainSuggestIndex = -1;
+    }
+
+    function renderMainAutocomplete(list) {
+      var dd = document.getElementById('searchAutocompleteDropdown');
+      if (!dd) return;
+      mainSuggestItems = Array.isArray(list) ? list : [];
+      mainSuggestIndex = -1;
+      if (!mainSuggestItems.length) {
+        hideMainAutocomplete();
+        return;
+      }
+      dd.innerHTML = mainSuggestItems.map(function(item, idx) {
+        var typeLabel = item.type === 'ingredient' ? 'Nguyên liệu' : 'Món ăn';
+        var enHtml = item.enName ? ' <span class="search-autocomplete-sub">(' + escapeHtml(item.enName) + ')</span>' : '';
+        return '<button type="button" class="search-autocomplete-item" role="option" aria-selected="false" data-main-suggest="' + idx + '">' +
+          '<span><strong>' + escapeHtml(item.viName || item.label || '') + '</strong>' + enHtml + '</span>' +
+          '<span class="search-autocomplete-type">' + typeLabel + '</span>' +
+        '</button>';
+      }).join('');
+      dd.hidden = false;
+
+      dd.querySelectorAll('[data-main-suggest]').forEach(function(btn) {
+        btn.addEventListener('mousedown', function(ev) {
+          ev.preventDefault();
+          var chosen = mainSuggestItems[Number(btn.getAttribute('data-main-suggest'))];
+          if (!chosen) return;
+          var input = document.getElementById('searchInput');
+          if (chosen.type === 'ingredient' && chosen.id) {
+            addSelectedIngredient(chosen.id, chosen.viName || chosen.label);
+            if (input) input.value = '';
+            currentKeyword = '';
+            updateClearButton();
+          } else if (input) {
+            input.value = chosen.viName || chosen.label || '';
+            currentKeyword = input.value.trim();
+            clarifiedNext = true;
+            updateClearButton();
+          }
+          hideMainAutocomplete();
+          currentPage = 1;
+          applyFilters();
+        });
+      });
+    }
+
+    var _SEARCH_SYNONYM_HINTS_NFC = {
+      'xả': 'sả',
+      'sả': 'xả',
+      'xì dầu': 'nước tương',
+      'nước tương': 'xì dầu',
+      'bột ngô': 'bột bắp',
+      'bột bắp': 'bột ngô',
+      'bột sắn': 'bột năng',
+      'cá quả': 'cá lóc',
+      'cá chuối': 'cá lóc',
+      'cá tràu': 'cá lóc',
+      'đậu phụ': 'đậu hũ',
+      'đậu hũ': 'đậu phụ',
+      'tàu hũ': 'tào phớ',
+      'tào phớ': 'tàu hũ',
+      'thơm': 'dứa',
+      'khóm': 'dứa',
+      'dứa': 'thơm',
+      'củ nén': 'hành tăm',
+      'hành tăm': 'củ nén',
+      'mộc nhĩ': 'nấm mèo',
+      'nấm mèo': 'mộc nhĩ',
+      'lạc': 'đậu phộng',
+      'đậu phộng': 'lạc',
+      'vừng': 'mè rang',
+      'ba rọi': 'thịt ba chỉ',
+      'thịt lợn': 'thịt heo'
+    };
+
+    var _SEARCH_SYNONYM_HINTS_ASC = {
+      'xa': 'sa',
+      'sa': 'sa',
+      'xi dau': 'nuoc tuong',
+      'nuoc tuong': 'xi dau',
+      'bot ngo': 'bot bap',
+      'bot bap': 'bot ngo',
+      'bot san': 'bot nang',
+      'ca qua': 'ca loc',
+      'ca chuoi': 'ca loc',
+      'ca trau': 'ca loc',
+      'dau phu': 'dau hu',
+      'dau hu': 'dau phu',
+      'tau hu': 'tao pho',
+      'tao pho': 'tau hu',
+      'thom': 'dua',
+      'khom': 'dua',
+      'dua': 'thom',
+      'cu nen': 'hanh tam',
+      'hanh tam': 'cu nen',
+      'moc nhi': 'nam meo',
+      'nam meo': 'moc nhi',
+      'lac': 'dau phong',
+      'dau phong': 'lac',
+      'vung': 'me rang',
+      'ba roi': 'thit ba chi',
+      'thit lon': 'thit heo',
+      'sua tuoi': 'sua bien tuoi'
+    };
+
+    var _SEARCH_VN_SHORT_TOKENS = {
+      'oc': 1, 'xa': 1, 'sa': 1, 'ot': 1, 'ga': 1, 'bo': 1, 'ca': 1, 'ba': 1,
+      'cu': 1, 'la': 1, 'me': 1, 'mi': 1, 'da': 1, 'o': 1, 'te': 1, 'xi': 1,
+      'an': 1, 'de': 1, 'bi': 1, 'do': 1, 'so': 1, 'uc': 1, 'hu': 1, 'su': 1,
+      'to': 1, 'vi': 1, 'ne': 1
+    };
+
+    function _locAcEscRe(str) {
+      return typeof _escapeRegExpSearch === 'function'
+        ? _escapeRegExpSearch(str)
+        : String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function _locAcNormNfc(text) {
+      if (typeof _normNfcWords === 'function') return _normNfcWords(text);
+      var s = String(text || '');
+      if (s.normalize) s = s.normalize('NFC');
+      return s.toLowerCase().replace(/[^0-9a-zA-Z\u00C0-\u1EF9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function _locAcNormAsc(text) {
+      if (typeof _normAsciiWords === 'function') return _normAsciiWords(text);
+      var s = String(text || '');
+      if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return s.toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function _locAcNormEn(text) {
+      return String(text || '').toLowerCase().replace(/[-–—/]+/g, ' ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function _locAcHasWholePhrase(haystack, needle, isAscii) {
+      if (typeof _hasWholePhraseJS === 'function') return _hasWholePhraseJS(haystack, needle, isAscii);
+      if (!haystack || !needle) return false;
+      var cls = isAscii ? 'a-z0-9' : '0-9a-zA-ZÀ-ỹ';
+      var re = new RegExp('(^|[^' + cls + '])' + _locAcEscRe(needle) + '($|[^' + cls + '])');
+      return re.test(haystack);
+    }
+
+    function _locAcHasWordPrefix(haystack, needle, isAscii) {
+      if (!haystack || !needle) return false;
+      var cls = isAscii ? 'a-z0-9' : '0-9a-zA-ZÀ-ỹ';
+      var re = new RegExp('(^|[^' + cls + '])' + _locAcEscRe(needle));
+      return re.test(haystack);
+    }
+
+    function _locIsValidEnQuery(qEn, qAsc, hasDia) {
+      if (hasDia || !qEn) return false;
+      if (qEn.length < 2) return false;
+      if (!/[a-z]{2,}/.test(qEn)) return false;
+      if (qEn.length === 2 && (_SEARCH_VN_SHORT_TOKENS[qAsc] || _SEARCH_VN_SHORT_TOKENS[qEn] || _SEARCH_SYNONYM_HINTS_ASC[qAsc])) {
+        return false;
+      }
+      return true;
+    }
+
+    function _locTokensMatch(target, tokens, isAscii) {
+      if (!target || !tokens || !tokens.length) return false;
+      for (var i = 0; i < tokens.length; i++) {
+        var tok = tokens[i];
+        var tokHasDia = /[\u00C0-\u1EF9]/.test(tok);
+        if (tok.length >= 3 || tokHasDia) {
+          if (!_locAcHasWordPrefix(target, tok, isAscii)) return false;
+        } else {
+          if (!_locAcHasWholePhrase(target, tok, isAscii)) return false;
+        }
+      }
+      return true;
+    }
+
+    function _locLevenshteinSim(a, b) {
+      if (!a || !b) return 0;
+      if (a === b) return 1;
+      var m = a.length;
+      var n = b.length;
+      if (Math.abs(m - n) > Math.max(m, n) * 0.4 + 2) return 0;
+      var prev = new Array(n + 1);
+      var curr = new Array(n + 1);
+      for (var j = 0; j <= n; j++) prev[j] = j;
+      for (var i = 1; i <= m; i++) {
+        curr[0] = i;
+        for (var j2 = 1; j2 <= n; j2++) {
+          var cost = a.charAt(i - 1) === b.charAt(j2 - 1) ? 0 : 1;
+          curr[j2] = Math.min(prev[j2] + 1, curr[j2 - 1] + 1, prev[j2 - 1] + cost);
+        }
+        var tmp = prev;
+        prev = curr;
+        curr = tmp;
+      }
+      return 1 - (prev[n] / Math.max(m, n));
+    }
+
+    function _locFuzzySim(query, target) {
+      if (!query || !target || query.length < 4) return 0;
+      var best = _locLevenshteinSim(query, target);
+      if (query.indexOf(' ') === -1) {
+        var words = target.split(' ');
+        for (var i = 0; i < words.length; i++) {
+          if (words[i].length >= 4) {
+            var r = _locLevenshteinSim(query, words[i]);
+            if (r > best) best = r;
+          }
+        }
+      }
+      return best;
+    }
+
+    function _scoreLocalAutocompleteItem(viName, enNames, ctx, isRecipe) {
+      var viNfc = _locAcNormNfc(viName);
+      var viAsc = _locAcNormAsc(viName);
+      var matchedEn = enNames.length ? enNames[0] : '';
+      var baseOffset = isRecipe ? 2 : 0;
+      var sc = 0;
+
+      // Tier 1: Exact match
+      if (ctx.qNfc && viNfc === ctx.qNfc) {
+        sc = 518 + baseOffset;
+      } else if (ctx.enValid && ctx.qEn && enNames.length) {
+        for (var e1 = 0; e1 < enNames.length; e1++) {
+          var enRaw1 = String(enNames[e1] || '').trim();
+          if (_locAcNormEn(enRaw1) === ctx.qEn) {
+            sc = 514 + (isRecipe ? 1 : 0);
+            matchedEn = enRaw1;
+            break;
+          }
+        }
+      }
+      if (sc < 500 && !ctx.hasDia && ctx.qAsc && viAsc === ctx.qAsc) {
+        sc = Math.max(sc, 508 + baseOffset);
+      }
+
+      // Tier 2: Whole-word & Prefix match
+      if (sc === 0) {
+        if (ctx.hasDia) {
+          if (ctx.qNfc) {
+            if (viNfc.indexOf(ctx.qNfc) === 0) {
+              sc = (408 + baseOffset) + (_locAcHasWholePhrase(viNfc, ctx.qNfc, false) ? 4 : 0);
+            } else if (_locAcHasWholePhrase(viNfc, ctx.qNfc, false)) {
+              sc = 388 + baseOffset;
+            } else if (_locAcHasWordPrefix(viNfc, ctx.qNfc, false)) {
+              sc = 373 + baseOffset;
+            }
+          }
+        } else {
+          if (ctx.qAsc) {
+            if (ctx.qAsc.length <= 2) {
+              if (_locAcHasWholePhrase(viAsc, ctx.qAsc, true)) {
+                sc = (viAsc.indexOf(ctx.qAsc) === 0 ? 393 : 383) + baseOffset;
+              }
+            } else {
+              if (viAsc.indexOf(ctx.qAsc) === 0) {
+                sc = (398 + baseOffset) + (_locAcHasWholePhrase(viAsc, ctx.qAsc, true) ? 4 : 0);
+              } else if (_locAcHasWholePhrase(viAsc, ctx.qAsc, true)) {
+                sc = 380 + baseOffset;
+              } else if (_locAcHasWordPrefix(viAsc, ctx.qAsc, true)) {
+                sc = 366 + baseOffset;
+              }
+            }
+          }
+          if (ctx.enValid && ctx.qEn && enNames.length) {
+            for (var e2 = 0; e2 < enNames.length; e2++) {
+              var enRaw2 = String(enNames[e2] || '').trim();
+              var enNorm2 = _locAcNormEn(enRaw2);
+              var scEn2 = 0;
+              if (ctx.qEn.length <= 2) {
+                if (_locAcHasWholePhrase(enNorm2, ctx.qEn, true)) {
+                  scEn2 = (enNorm2.indexOf(ctx.qEn) === 0 ? 390 : 380) + (isRecipe ? 1 : 0);
+                }
+              } else {
+                if (enNorm2.indexOf(ctx.qEn) === 0) {
+                  scEn2 = (402 + baseOffset) + (_locAcHasWholePhrase(enNorm2, ctx.qEn, true) ? 4 : 0);
+                } else if (_locAcHasWholePhrase(enNorm2, ctx.qEn, true)) {
+                  scEn2 = 384 + baseOffset;
+                } else if (_locAcHasWordPrefix(enNorm2, ctx.qEn, true)) {
+                  scEn2 = 370 + baseOffset;
+                }
+              }
+              if (scEn2 > sc) {
+                sc = scEn2;
+                matchedEn = enRaw2;
+              }
+            }
+          }
+        }
+      }
+
+      // Tier 3: Token match
+      if (sc === 0) {
+        if (ctx.hasDia && ctx.qTokensNfc.length && _locTokensMatch(viNfc, ctx.qTokensNfc, false)) {
+          sc = 278 + baseOffset;
+        } else if (!ctx.hasDia && ctx.qTokensAsc.length && _locTokensMatch(viAsc, ctx.qTokensAsc, true)) {
+          sc = 278 + baseOffset;
+        }
+        if (ctx.enValid && ctx.qTokensEn.length && enNames.length) {
+          for (var e3 = 0; e3 < enNames.length; e3++) {
+            var enRaw3 = String(enNames[e3] || '').trim();
+            if (_locTokensMatch(_locAcNormEn(enRaw3), ctx.qTokensEn, true) && (274 + baseOffset) > sc) {
+              sc = 274 + baseOffset;
+              matchedEn = enRaw3;
+            }
+          }
+        }
+      }
+
+      // Tier 4: Normalized / Synonym match (exact / whole-phrase only)
+      if (sc === 0) {
+        if (ctx.hasDia && ctx.synTargetNfc) {
+          if (viNfc === ctx.synTargetNfc) sc = 218 + baseOffset;
+          else if (_locAcHasWholePhrase(viNfc, ctx.synTargetNfc, false)) sc = 198 + baseOffset;
+        } else if (!ctx.hasDia && ctx.synTargetAsc) {
+          if (viAsc === ctx.synTargetAsc) sc = 218 + baseOffset;
+          else if (_locAcHasWholePhrase(viAsc, ctx.synTargetAsc, true)) sc = 198 + baseOffset;
+        }
+      }
+
+      if (sc > 0) return { score: sc, fuzzyScore: 0, matchedEn: matchedEn };
+
+      // Tier 5: Controlled fuzzy match (only when query len >= 4)
+      var fuzzySc = 0;
+      var qViEff = ctx.hasDia ? ctx.qNfc : ctx.qAsc;
+      var tViEff = ctx.hasDia ? viNfc : viAsc;
+      if (qViEff.length >= 4 && tViEff) {
+        var rVi = _locFuzzySim(qViEff, tViEff);
+        if (rVi >= 0.75) fuzzySc = Math.round(rVi * 100);
+      }
+      if (ctx.enValid && ctx.qEn.length >= 4 && enNames.length) {
+        for (var e5 = 0; e5 < enNames.length; e5++) {
+          var enRaw5 = String(enNames[e5] || '').trim();
+          var rEn = _locFuzzySim(ctx.qEn, _locAcNormEn(enRaw5));
+          if (rEn >= 0.75) {
+            var fEn = Math.round(rEn * 100);
+            if (fEn > fuzzySc) {
+              fuzzySc = fEn;
+              matchedEn = enRaw5;
+            }
+          }
+        }
+      }
+      return { score: 0, fuzzyScore: fuzzySc, matchedEn: matchedEn };
+    }
+
+    function computeLocalAutocomplete(rawQuery, itemType) {
+      var q = String(rawQuery || '').trim();
+      if (!q) return [];
+      var qRawNfc = q.normalize ? q.normalize('NFC') : q;
+      var hasDia = /[\u00C0-\u1EF9]/.test(qRawNfc);
+      var qNfc = _locAcNormNfc(qRawNfc);
+      var qAsc = _locAcNormAsc(qRawNfc);
+      var qEn = _locAcNormEn(qRawNfc);
+      if (!qNfc && !qAsc && !qEn) return [];
+
+      var enValid = _locIsValidEnQuery(qEn, qAsc, hasDia);
+      var ctx = {
+        hasDia: hasDia,
+        qNfc: qNfc,
+        qAsc: qAsc,
+        qEn: qEn,
+        enValid: enValid,
+        qTokensNfc: qNfc ? qNfc.split(' ').filter(Boolean) : [],
+        qTokensAsc: qAsc ? qAsc.split(' ').filter(Boolean) : [],
+        qTokensEn: (enValid && qEn) ? qEn.split(' ').filter(Boolean) : [],
+        synTargetNfc: hasDia && _SEARCH_SYNONYM_HINTS_NFC[qNfc] ? _locAcNormNfc(_SEARCH_SYNONYM_HINTS_NFC[qNfc]) : '',
+        synTargetAsc: !hasDia && _SEARCH_SYNONYM_HINTS_ASC[qAsc] ? _locAcNormAsc(_SEARCH_SYNONYM_HINTS_ASC[qAsc]) : ''
+      };
+
+      var scored = [];
+      var fuzzyScored = [];
+
+      if (!itemType || itemType === 'recipe') {
+        var recs = CookMateStorage.getAllRecipes ? CookMateStorage.getAllRecipes() : [];
+        recs.forEach(function(r) {
+          if (!r || !r.title) return;
+          var enNames = Array.isArray(r.approvedEnNames) ? r.approvedEnNames : (r.enTitle ? [r.enTitle] : []);
+          var res = _scoreLocalAutocompleteItem(r.title, enNames, ctx, true);
+          var payload = { type: 'recipe', id: r.id, label: r.title, viName: r.title, enName: res.matchedEn };
+          if (res.score > 0) scored.push({ score: res.score, name: r.title, item: payload });
+          else if (res.fuzzyScore > 0) fuzzyScored.push({ score: res.fuzzyScore, name: r.title, item: payload });
+        });
+      }
+      if (!itemType || itemType === 'ingredient') {
+        var ings = CookMateStorage.getAllIngredients ? CookMateStorage.getAllIngredients() : [];
+        ings.forEach(function(ing) {
+          if (!ing || !ing.name) return;
+          var enNames = Array.isArray(ing.approvedEnNames) ? ing.approvedEnNames : [];
+          var res = _scoreLocalAutocompleteItem(ing.name, enNames, ctx, false);
+          var payload = { type: 'ingredient', id: ing.id, label: ing.name, viName: ing.name, enName: res.matchedEn, category: ing.category || '' };
+          if (res.score > 0) {
+            scored.push({ score: res.score + (ing.popular ? 2 : 0), name: ing.name, item: payload });
+          } else if (res.fuzzyScore > 0) {
+            fuzzyScored.push({ score: res.fuzzyScore + (ing.popular ? 1 : 0), name: ing.name, item: payload });
+          }
+        });
+      }
+
+      scored.sort(function(a, b) {
+        if (b.score !== a.score) return b.score - a.score;
+        return a.name.localeCompare(b.name, 'vi');
+      });
+      var out = scored.slice(0, 8);
+      if (out.length < 8 && fuzzyScored.length) {
+        fuzzyScored.sort(function(a, b) {
+          if (b.score !== a.score) return b.score - a.score;
+          return a.name.localeCompare(b.name, 'vi');
+        });
+        out = out.concat(fuzzyScored.slice(0, 8 - out.length));
+      }
+      return out.map(function(s) { return s.item; });
+    }
+
+    function setupMainAutocomplete() {
+      var input = document.getElementById('searchInput');
+      var dd = document.getElementById('searchAutocompleteDropdown');
+      if (!input || !dd) return;
+
+      var debouncedSuggest = debounce(function(val) {
+        var q = String(val || '').trim();
+        if (!q) {
+          hideMainAutocomplete();
+          return;
+        }
+        var key = q.toLowerCase();
+        if (autocompleteCache[key]) {
+          mainSuggestSeq++;
+          renderMainAutocomplete(autocompleteCache[key]);
+          return;
+        }
+        if (typeof CookMateStorage.autocompleteSearch === 'function') {
+          var reqSeq = ++mainSuggestSeq;
+          CookMateStorage.autocompleteSearch(q, 8).then(function(data) {
+            var list = (data && data.suggestions) || [];
+            autocompleteCache[key] = list;
+            if (reqSeq === mainSuggestSeq && input.value.trim().toLowerCase() === key) {
+              renderMainAutocomplete(list);
+            }
+          }).catch(function() {
+            if (reqSeq === mainSuggestSeq && input.value.trim().toLowerCase() === key) {
+              var fallbackList = computeLocalAutocomplete(q, null);
+              renderMainAutocomplete(fallbackList);
+            }
+          });
+        } else {
+          mainSuggestSeq++;
+          renderMainAutocomplete(computeLocalAutocomplete(q, null));
+        }
+      }, 300);
+
+      input.addEventListener('input', function() {
+        debouncedSuggest(input.value);
+      });
+
+      input.addEventListener('keydown', function(e) {
+        if (!dd.hidden && mainSuggestItems.length) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            mainSuggestIndex = (mainSuggestIndex + 1) % mainSuggestItems.length;
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            mainSuggestIndex = (mainSuggestIndex - 1 + mainSuggestItems.length) % mainSuggestItems.length;
+          } else if (e.key === 'Escape') {
+            hideMainAutocomplete();
+            return;
+          }
+          dd.querySelectorAll('[data-main-suggest]').forEach(function(btn, idx) {
+            var active = idx === mainSuggestIndex;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-selected', active ? 'true' : 'false');
+          });
+          if (e.key === 'Enter' && mainSuggestIndex >= 0 && mainSuggestItems[mainSuggestIndex]) {
+            e.preventDefault();
+            var chosen = mainSuggestItems[mainSuggestIndex];
+            if (chosen.type === 'ingredient' && chosen.id) {
+              addSelectedIngredient(chosen.id, chosen.viName || chosen.label);
+              input.value = '';
+              currentKeyword = '';
+            } else {
+              input.value = chosen.viName || chosen.label || '';
+              currentKeyword = input.value.trim();
+              clarifiedNext = true;
+            }
+            updateClearButton();
+            hideMainAutocomplete();
+            currentPage = 1;
+            applyFilters();
+          }
+        }
+      });
+
+      document.addEventListener('click', function(ev) {
+        var wrap = input.closest('.search-input-wrapper');
+        if (wrap && !wrap.contains(ev.target)) {
+          hideMainAutocomplete();
+        }
+      });
+    }
+
+    function setupIngredientSelector() {
+      var ingInput = document.getElementById('ingredientFilterInput');
+      var ingDd = document.getElementById('ingAutocompleteDropdown');
+      if (!ingInput || !ingDd) return;
+
+      function hideIngDd() {
+        ingSuggestSeq++;
+        ingDd.hidden = true;
+        ingDd.innerHTML = '';
+        ingSuggestItems = [];
+      }
+
+      function renderIngDd(list) {
+        var existingIds = {};
+        selectedIngredients.forEach(function(s) { existingIds[Number(s.id)] = true; });
+        ingSuggestItems = (list || []).filter(function(it) { return it && it.id && !existingIds[Number(it.id)]; });
+        if (!ingSuggestItems.length) {
+          hideIngDd();
+          return;
+        }
+        ingDd.innerHTML = ingSuggestItems.map(function(item, idx) {
+          var enHtml = item.enName ? ' <span class="search-autocomplete-sub">(' + escapeHtml(item.enName) + ')</span>' : '';
+          return '<button type="button" class="search-autocomplete-item" role="option" data-ing-suggest="' + idx + '">' +
+            '<span><strong>' + escapeHtml(item.viName || item.label || '') + '</strong>' + enHtml + '</span>' +
+          '</button>';
+        }).join('');
+        ingDd.hidden = false;
+
+        ingDd.querySelectorAll('[data-ing-suggest]').forEach(function(btn) {
+          btn.addEventListener('mousedown', function(ev) {
+            ev.preventDefault();
+            var chosen = ingSuggestItems[Number(btn.getAttribute('data-ing-suggest'))];
+            if (chosen) {
+              addSelectedIngredient(chosen.id, chosen.viName || chosen.label);
+              ingInput.value = '';
+              hideIngDd();
+              currentPage = 1;
+              applyFilters();
+            }
+          });
+        });
+      }
+
+      var debouncedIngSuggest = debounce(function(val) {
+        var q = String(val || '').trim();
+        if (!q) {
+          hideIngDd();
+          return;
+        }
+        var key = q.toLowerCase();
+        if (ingAutocompleteCache[key]) {
+          ingSuggestSeq++;
+          renderIngDd(ingAutocompleteCache[key]);
+          return;
+        }
+        if (typeof CookMateStorage.autocompleteSearch === 'function') {
+          var reqSeq = ++ingSuggestSeq;
+          CookMateStorage.autocompleteSearch(q, 8, 'ingredient').then(function(data) {
+            var list = (data && data.suggestions) || [];
+            ingAutocompleteCache[key] = list;
+            if (reqSeq === ingSuggestSeq && ingInput.value.trim().toLowerCase() === key) {
+              renderIngDd(list);
+            }
+          }).catch(function() {
+            if (reqSeq === ingSuggestSeq && ingInput.value.trim().toLowerCase() === key) {
+              renderIngDd(computeLocalAutocomplete(q, 'ingredient'));
+            }
+          });
+        } else {
+          ingSuggestSeq++;
+          renderIngDd(computeLocalAutocomplete(q, 'ingredient'));
+        }
+      }, 300);
+
+      ingInput.addEventListener('input', function() {
+        debouncedIngSuggest(ingInput.value);
+      });
+
+      ingInput.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') hideIngDd();
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (!ingDd.hidden && ingSuggestItems.length > 0) {
+            var first = ingSuggestItems[0];
+            addSelectedIngredient(first.id, first.viName || first.label);
+            ingInput.value = '';
+            hideIngDd();
+            currentPage = 1;
+            applyFilters();
+          }
+        }
+      });
+
+      document.addEventListener('click', function(ev) {
+        var wrap = ingInput.closest('.ing-filter-wrap');
+        if (wrap && !wrap.contains(ev.target)) {
+          hideIngDd();
+        }
+      });
+    }
+
+    function addSelectedIngredient(id, name) {
+      var numId = Number(id);
+      if (!numId) return;
+      if (selectedIngredients.some(function(x) { return Number(x.id) === numId; })) return;
+      selectedIngredients.push({ id: numId, name: String(name || ('Nguyên liệu #' + numId)) });
+      renderSelectedIngredientChips();
+    }
+
+    function removeSelectedIngredient(idx) {
+      selectedIngredients.splice(idx, 1);
+      renderSelectedIngredientChips();
+      currentPage = 1;
+      applyFilters();
+    }
+
+    function renderSelectedIngredientChips() {
+      var container = document.getElementById('selectedIngredientsList');
+      if (!container) return;
+      container.innerHTML = selectedIngredients.map(function(ing, idx) {
+        return '<span class="selected-ing-chip">' +
+          escapeHtml(ing.name) +
+          '<button type="button" data-remove-ing-idx="' + idx + '" aria-label="Bỏ ' + escapeHtml(ing.name) + '">' +
+            '<i class="fa-solid fa-xmark"></i>' +
+          '</button>' +
+        '</span>';
+      }).join('');
+    }
+
+    function onOperatorChange() {
+      var checked = document.querySelector('input[name="ingredientOperator"]:checked');
+      currentOperator = checked ? checked.value : 'AND';
+      if (selectedIngredients.length > 0) {
+        currentPage = 1;
+        applyFilters();
+      }
+    }
+
+    function onFilterChanged() {
+      currentPage = 1;
+      applyFilters();
+    }
+
+    function formatClarificationQuestionHtml(raw) {
+      var escaped = escapeHtml(String(raw || ''));
+      return escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    }
+
+    function renderClarificationBanner(data) {
+      var banner = document.getElementById('clarificationBanner');
+      if (!banner) return;
+      if (!data || !data.clarificationRequired || !Array.isArray(data.clarificationOptions) || !data.clarificationOptions.length) {
+        banner.style.display = 'none';
+        banner.innerHTML = '';
+        return;
+      }
+      var chipsHtml = data.clarificationOptions.map(function(opt, idx) {
+        return '<button type="button" class="clarification-chip" data-clarify-idx="' + idx + '">' +
+          '<i class="fa-solid fa-wand-magic-sparkles"></i> ' + escapeHtml(opt.label || opt.query || '') +
+        '</button>';
+      }).join('');
+      banner.innerHTML =
+        '<p class="clarification-question"><i class="fa-solid fa-circle-question mr-1"></i> ' +
+          formatClarificationQuestionHtml(data.clarificationQuestion || 'Bạn muốn tìm món nào?') +
+        '</p>' +
+        '<div class="clarification-chips">' + chipsHtml + '</div>';
+      banner.style.display = 'block';
+
+      banner.querySelectorAll('[data-clarify-idx]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          var chosen = data.clarificationOptions[Number(btn.getAttribute('data-clarify-idx'))];
+          if (!chosen) return;
+          var input = document.getElementById('searchInput');
+          if (input) input.value = chosen.query || '';
+          currentKeyword = (chosen.query || '').trim();
+          clarifiedNext = true;
+          updateClearButton();
+          currentPage = 1;
+          applyFilters();
+        });
+      });
+    }
+
     function handleSearchSubmit(e) {
       if (e) e.preventDefault();
+      hideMainAutocomplete();
       var input = document.getElementById('searchInput');
       currentKeyword = input ? input.value.trim() : '';
+      currentPage = 1;
 
       var notice = document.getElementById('searchNotice');
-
-      if (!currentKeyword) {
-        // Luồng rẽ nhánh 1: Bỏ trống từ khóa
+      if (!currentKeyword && selectedIngredients.length === 0) {
         if (notice) {
           notice.className = 'search-notice alert alert-warning';
           notice.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1"></i> Bạn chưa nhập từ khóa tìm kiếm. Hệ thống đang hiển thị tất cả công thức theo bộ lọc hiện tại.';
           notice.style.display = 'block';
         }
-      } else {
-        if (notice) notice.style.display = 'none';
+      } else if (notice) {
+        notice.style.display = 'none';
       }
 
       applyFilters();
     }
 
-    function applyFilters() {
+    function buildSearchParams() {
       var input = document.getElementById('searchInput');
-      var keyword = input ? input.value.toLowerCase().trim() : '';
+      var keyword = input ? input.value.trim() : '';
       var catVal = document.getElementById('filterCategory').value;
       var occVal = document.getElementById('filterOccasion').value;
       var diffVal = document.getElementById('filterDifficulty').value;
       var timeVal = document.getElementById('filterTime').value;
       var sortVal = document.getElementById('searchSort').value;
 
-      var recipes = CookMateStorage.getAllRecipes();
-      var notice = document.getElementById('searchNotice');
+      var params = {
+        q: keyword || undefined,
+        mode: selectedIngredients.length > 0 && !keyword ? 'ingredients' : 'auto',
+        operator: currentOperator,
+        ingredientIds: selectedIngredients.length > 0 ? selectedIngredients.map(function(x) { return x.id; }).join(',') : undefined,
+        categoryId: catVal !== 'all' ? catVal : undefined,
+        occasion: occVal !== 'all' ? occVal : undefined,
+        difficulty: diffVal !== 'all' ? diffVal : undefined,
+        sort: sortVal || 'relevance',
+        page: currentPage,
+        limit: ITEMS_PER_PAGE
+      };
+      if (timeVal === '25') params.maxTime = 25;
+      else if (timeVal === '45') params.maxTime = 45;
+      else if (timeVal === 'long') params.minTime = 45;
+      if (clarifiedNext) params.clarified = 1;
+      return params;
+    }
 
-      // 1. Lọc theo từ khóa (Tìm gần đúng & đồng nghĩa nguyên liệu như "ức gà" -> "thịt gà")
+    function applyLocalFallbackSearch(params) {
+      var recipes = CookMateStorage.getAllRecipes();
+      var keyword = params.q ? String(params.q).toLowerCase().trim() : '';
+
       if (keyword) {
         recipes = recipes.filter(function(r) {
           if (typeof matchesRecipeSearch === 'function') {
             return matchesRecipeSearch(r, keyword);
           }
-          var titleMatch = r.title && r.title.toLowerCase().includes(keyword);
-          var descMatch = r.description && r.description.toLowerCase().includes(keyword);
-          var ingredientMatch = r.ingredients && r.ingredients.some(function(ing) {
-            return ing.name && ing.name.toLowerCase().includes(keyword);
-          });
-          return titleMatch || descMatch || ingredientMatch;
+          return r.title && r.title.toLowerCase().indexOf(keyword) !== -1;
         });
       }
-
-      // 2. Lọc theo danh mục
-      if (catVal !== 'all') {
-        var catId = parseInt(catVal, 10);
+      if (selectedIngredients.length > 0) {
+        var reqIds = selectedIngredients.map(function(s) { return Number(s.id); });
+        recipes = recipes.filter(function(r) {
+          var rIds = (r.ingredients || []).map(function(ing) { return Number(ing.ingredientId || ing.id || 0); });
+          if (currentOperator === 'AND') {
+            return reqIds.every(function(id) { return rIds.indexOf(id) !== -1; });
+          }
+          return reqIds.some(function(id) { return rIds.indexOf(id) !== -1; });
+        });
+      }
+      if (params.categoryId) {
+        var catId = parseInt(params.categoryId, 10);
         recipes = recipes.filter(function(r) { return r.categoryId === catId; });
       }
-
-      // 3. Lọc theo dịp lễ
-      if (occVal !== 'all') {
-        recipes = recipes.filter(function(r) { return r.occasion === occVal; });
+      if (params.occasion) {
+        recipes = recipes.filter(function(r) { return r.occasion === params.occasion; });
+      }
+      if (params.difficulty) {
+        recipes = recipes.filter(function(r) { return r.difficulty === params.difficulty; });
+      }
+      if (params.maxTime) {
+        recipes = recipes.filter(function(r) { return ((r.prepTime || 0) + (r.cookTime || 0)) <= Number(params.maxTime); });
+      }
+      if (params.minTime) {
+        recipes = recipes.filter(function(r) { return ((r.prepTime || 0) + (r.cookTime || 0)) >= Number(params.minTime); });
       }
 
-      // 4. Lọc theo độ khó
-      if (diffVal !== 'all') {
-        recipes = recipes.filter(function(r) { return r.difficulty === diffVal; });
-      }
-
-      // 5. Lọc theo thời gian nấu
-      if (timeVal !== 'all') {
-        recipes = recipes.filter(function(r) {
-          var total = (r.prepTime || 0) + (r.cookTime || 0);
-          if (timeVal === '25') return total <= 25;
-          if (timeVal === '45') return total <= 45;
-          if (timeVal === 'long') return total > 45;
-          return true;
-        });
-      }
-
-      // 6. Sắp xếp kết quả (Thang điểm Relevance 100 / 85 / 60 khi chọn "Phù hợp nhất")
-      if (sortVal === 'newest') {
+      if (params.sort === 'newest') {
         recipes.sort(function(a, b) { return new Date(b.createdAt) - new Date(a.createdAt); });
-      } else if (sortVal === 'views') {
+      } else if (params.sort === 'views') {
         recipes.sort(function(a, b) { return (b.views || 0) - (a.views || 0); });
-      } else if (sortVal === 'rating') {
+      } else if (params.sort === 'rating') {
         recipes.sort(function(a, b) { return (b.rating || 0) - (a.rating || 0); });
       } else if (keyword && typeof scoreRecipeSearch === 'function') {
         recipes.sort(function(a, b) {
           var diff = scoreRecipeSearch(b, keyword) - scoreRecipeSearch(a, keyword);
           if (diff !== 0) return diff;
-          var rDiff = (b.rating || 0) - (a.rating || 0);
-          if (rDiff !== 0) return rDiff;
-          return (b.id || 0) - (a.id || 0);
+          return (b.rating || 0) - (a.rating || 0);
         });
       }
 
-      // 7. Hiển thị tóm tắt và kết quả (kèm phân trang cửa sổ 12 món/trang)
+      var total = recipes.length;
+      var totalPages = Math.ceil(total / ITEMS_PER_PAGE);
+      var cur = Math.max(1, Math.min(Math.max(1, totalPages), currentPage));
+      var slice = recipes.slice((cur - 1) * ITEMS_PER_PAGE, cur * ITEMS_PER_PAGE);
+      return {
+        recipes: slice,
+        total: total,
+        page: cur,
+        limit: ITEMS_PER_PAGE,
+        totalPages: totalPages,
+        clarificationRequired: false,
+        clarificationOptions: []
+      };
+    }
+
+    function renderSearchResults(data, keyword) {
       var summaryEl = document.getElementById('resultsCountSummary');
       var grid = document.getElementById('searchResultsGrid');
       var pagEl = document.getElementById('searchPagination');
+      var notice = document.getElementById('searchNotice');
+
+      renderClarificationBanner(data);
+
+      var recipes = (data && data.recipes) || [];
+      var total = Number((data && data.total) != null ? data.total : recipes.length);
+      var page = Number((data && data.page) || currentPage || 1);
+      var totalPages = Number((data && data.totalPages) || (total ? Math.ceil(total / ITEMS_PER_PAGE) : 0));
 
       if (summaryEl) {
-        summaryEl.innerHTML = `Tìm thấy <strong>${recipes.length}</strong> công thức phù hợp ${keyword ? `cho từ khóa "<em>${escapeHtml(keyword)}</em>"` : ''}`;
+        var kwHtml = keyword ? (' cho từ khóa "<em>' + escapeHtml(keyword) + '</em>"') : '';
+        var ingHtml = selectedIngredients.length ? (' · ' + selectedIngredients.length + ' nguyên liệu (' + currentOperator + ')') : '';
+        summaryEl.innerHTML = 'Tìm thấy <strong>' + total + '</strong> công thức phù hợp' + kwHtml + ingHtml;
       }
 
-      if (recipes.length === 0) {
-        // Luồng rẽ nhánh 2: Không tìm thấy kết quả
-        if (notice && keyword) {
+      if (total === 0) {
+        if (notice && (keyword || selectedIngredients.length > 0)) {
           notice.className = 'search-notice alert alert-info';
-          notice.innerHTML = `<i class="fa-solid fa-circle-info mr-1"></i> Không tìm thấy công thức nào khớp với từ khóa "<strong>${escapeHtml(keyword)}</strong>". Vui lòng thử từ khóa khác hoặc bấm "Đặt lại" để xem toàn bộ món ăn.`;
+          notice.innerHTML = '<i class="fa-solid fa-circle-info mr-1"></i> Không tìm thấy công thức nào khớp trong cơ sở dữ liệu CookMate. Vui lòng thử từ khóa tiếng Việt/tiếng Anh khác hoặc đổi điều kiện lọc.';
           notice.style.display = 'block';
         }
         if (pagEl) pagEl.innerHTML = '';
+        if (grid) {
+          grid.innerHTML = CookMateUI.createEmptyState(
+            'fa-magnifying-glass',
+            'Không tìm thấy công thức phù hợp',
+            'Hãy thử thay đổi từ khóa tìm kiếm (tiếng Việt hoặc tiếng Anh) hoặc bỏ bớt các tiêu chí lọc.',
+            '<button class="btn btn-secondary mt-4" data-search-action="reset"><i class="fa-solid fa-rotate-left"></i> Đặt lại bộ lọc</button>'
+          );
+        }
+        return;
+      }
 
-        grid.innerHTML = CookMateUI.createEmptyState(
-          'fa-magnifying-glass',
-          'Không tìm thấy công thức phù hợp',
-          'Hãy thử thay đổi từ khóa tìm kiếm hoặc bỏ bớt các tiêu chí lọc.',
-          '<button class="btn btn-secondary mt-4" onclick="resetAllFilters()"><i class="fa-solid fa-rotate-left"></i> Đặt lại bộ lọc</button>'
-        );
-      } else {
-        var perPage = 12;
-        var totalPages = Math.ceil(recipes.length / perPage);
-        window.goToSearchPage = function(page) {
-          var cur = Math.max(1, Math.min(totalPages, page || 1));
-          var slice = recipes.slice((cur - 1) * perPage, cur * perPage);
-          grid.innerHTML = slice.map(function(r) {
-            return CookMateUI.createRecipeCard(r);
-          }).join('');
-          if (pagEl) pagEl.innerHTML = CookMateUI.createPagination(cur, totalPages, 'goToSearchPage');
-          if (page) window.scrollTo({ top: 0, behavior: 'smooth' });
-        };
-        window.goToSearchPage(1);
+      if (notice && (keyword || selectedIngredients.length > 0)) {
+        notice.style.display = 'none';
+      }
+
+      if (grid) {
+        grid.innerHTML = recipes.map(function(r) {
+          return CookMateUI.createRecipeCard(r);
+        }).join('');
+      }
+      if (pagEl) {
+        pagEl.innerHTML = totalPages > 1 ? CookMateUI.createPagination(page, totalPages, 'goToSearchPage') : '';
       }
     }
 
-    function searchRecipesWithAI() {
-      var input=document.getElementById('searchInput');
-      var query=input?input.value.trim():'';
-      var button=document.getElementById('aiSearchBtn');
-      var panel=document.getElementById('aiSearchResults');
-      if(!query){if(typeof CookMateUI!=='undefined')CookMateUI.showToast('Nhập tên món ăn trước khi tìm bằng AI.','warning');return;}
-      button.disabled=true;button.textContent='Đang tìm nguồn thật…';
-      panel.style.display='block';panel.innerHTML='<p class="text-secondary">Đang tìm công thức và kiểm tra nguồn tham khảo…</p>';
-      CookMateStorage._apiRequest('POST','/api/recipes/ai-search',{query:query}).then(function(data){
-        var message='';
-        if(data.success&&data.recipes&&data.recipes.length){
-          message='<div class="flex-between mb-3"><strong>Gợi ý có nguồn tham khảo</strong><span class="badge badge-success">Tìm kiếm web</span></div>'+data.recipes.map(function(recipe){
-            var ingredients=(recipe.ingredients||[]).map(function(item){return '<li>'+escapeHtml([item.amount,item.unit,item.name].filter(Boolean).join(' '))+'</li>';}).join('');
-            var steps=(recipe.steps||[]).map(function(step){return '<li>'+escapeHtml(step)+'</li>';}).join('');
-            var sources=(recipe.sources||[]).map(function(source){return '<a href="'+escapeHtml(source.url)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(source.name||source.url)+'</a>';}).join(' · ');
-            return '<article class="border border-light rounded p-3 mb-3"><h3 class="font-bold mb-1">'+escapeHtml(recipe.title)+'</h3><p class="text-sm text-secondary">'+escapeHtml(recipe.description||'')+'</p><p class="text-xs text-secondary">'+escapeHtml(recipe.servings||4)+' khẩu phần · '+escapeHtml(recipe.cook_time||0)+' phút · khoảng '+escapeHtml(recipe.calories||0)+' kcal/khẩu phần</p><details><summary>Nguyên liệu và cách làm</summary><ul class="list-disc ml-5 my-2">'+ingredients+'</ul><ol class="list-decimal ml-5">'+steps+'</ol></details><p class="text-xs mt-2"><strong>Nguồn:</strong> '+(sources||'Không có nguồn xác minh')+'</p><a class="btn btn-ghost btn-sm mt-2" href="../pages/recipe-detail.html?id='+encodeURIComponent(recipe.id)+'">Mở công thức đã lưu</a></article>';
-          }).join('');
-        }else{
-          message='<div class="alert alert-warning"><strong>Tìm kiếm trực tuyến chưa sẵn sàng.</strong> '+escapeHtml(data.message||'Không tìm thấy kết quả có nguồn xác minh.')+'</div>';
-          if(data.internalRecipes&&data.internalRecipes.length)message+='<p class="text-sm mt-3">Công thức CookMate gần nhất: '+data.internalRecipes.map(function(r){return '<a href="../pages/recipe-detail.html?id='+encodeURIComponent(r.id)+'">'+escapeHtml(r.title)+'</a>';}).join(' · ')+'</p>';
-        }
-        panel.innerHTML=message;
-      }).catch(function(error){panel.innerHTML='<div class="alert alert-warning">'+escapeHtml(error.message||'Không thể kết nối với Backend.')+'</div>';})
-        .finally(function(){button.disabled=false;button.textContent='Tìm thêm bằng AI';});
+    window.goToSearchPage = function(page) {
+      currentPage = Math.max(1, Number(page) || 1);
+      applyFilters();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    function applyFilters() {
+      var params = buildSearchParams();
+      var keyword = params.q || '';
+      var reqToken = ++activeRequestToken;
+
+      if (typeof CookMateStorage.searchRecipes === 'function' && CookMateStorage.isHttpMode && CookMateStorage.isHttpMode()) {
+        CookMateStorage.searchRecipes(params).then(function(data) {
+          if (reqToken !== activeRequestToken) return;
+          renderSearchResults(data, keyword);
+        }).catch(function() {
+          if (reqToken !== activeRequestToken) return;
+          renderSearchResults(applyLocalFallbackSearch(params), keyword);
+        });
+      } else {
+        renderSearchResults(applyLocalFallbackSearch(params), keyword);
+      }
     }
 
     function resetAllFilters() {
       var input = document.getElementById('searchInput');
       if (input) input.value = '';
       currentKeyword = '';
+      currentPage = 1;
+      clarifiedNext = false;
+      selectedIngredients = [];
+      currentOperator = 'AND';
+      renderSelectedIngredientChips();
+      var andRadio = document.querySelector('input[name="ingredientOperator"][value="AND"]');
+      if (andRadio) andRadio.checked = true;
+      var ingInput = document.getElementById('ingredientFilterInput');
+      if (ingInput) ingInput.value = '';
       updateClearButton();
+      hideMainAutocomplete();
 
       document.getElementById('filterCategory').value = 'all';
       document.getElementById('filterOccasion').value = 'all';
@@ -413,6 +1374,8 @@
 
       var notice = document.getElementById('searchNotice');
       if (notice) notice.style.display = 'none';
+      var banner = document.getElementById('clarificationBanner');
+      if (banner) banner.style.display = 'none';
 
       applyFilters();
       CookMateUI.showToast('Đã đặt lại toàn bộ bộ lọc', 'info');
@@ -423,7 +1386,10 @@
       if (!input) return;
       input.value = term || '';
       currentKeyword = input.value.trim();
+      currentPage = 1;
+      clarifiedNext = false;
       updateClearButton();
+      hideMainAutocomplete();
       applyFilters();
     }
   </script>

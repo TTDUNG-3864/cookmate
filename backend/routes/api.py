@@ -14,13 +14,25 @@ from typing import Any
 from flask import Blueprint, current_app, jsonify, request, session
 
 from backend.database.connection import check_database
+from backend.database import comment_repository as comment_repo
 from backend.database import nutrition_repository as nutrition_repo
 from backend.database import repositories as repo
 from backend.security.authentication import admin_required, current_user, login_required
 from backend.security.validators import clean_text, safe_int, valid_email
-from backend.services import nutrition_lookup_service
+from backend.services import admin_translation_service, editorial_service, nutrition_lookup_service
 from backend.services.ai_search_service import search_online
 from backend.services.chatbot_service import answer_message
+from backend.services.comment_moderation_service import (
+    EDITABLE_USER_STATUSES,
+    CommentRateLimitError,
+    CommentStateTransitionError,
+    CommentValidationError,
+    has_tamper_fields,
+    moderate_comment_submission,
+)
+from backend.services.comment_normalizer import normalize_comment_text
+from backend.services.multilingual_search_service import autocomplete_search as ml_autocomplete_search
+from backend.services.multilingual_search_service import search_recipes as ml_search_recipes
 from backend.services.nutrition_service import (
     NUTRIENT_FIELDS,
     build_synonym_map,
@@ -29,6 +41,11 @@ from backend.services.nutrition_service import (
     format_ingredient_record,
     sanitize_nutrient_value,
 )
+from backend.services.related_recipe_service import RelatedRecipeService
+
+_RELATED_RECIPE_ID_RE = re.compile(r"\A[1-9][0-9]{0,9}\Z", re.ASCII)
+_RELATED_LIMIT_RE = re.compile(r"\A[1-9][0-9]*\Z", re.ASCII)
+_related_recipe_service = RelatedRecipeService()
 
 api = Blueprint("api", __name__, url_prefix="/api")
 
@@ -44,8 +61,8 @@ def _error(message: str, status: int = 400):
 
 @api.get("/health")
 def health():
+    from backend.bansos_client import get_bansos_runtime_status
     from backend.gemini_manager import get_gemini_runtime_status
-    from backend.ollama_manager import OllamaServiceManager
 
     check_database()
     counts = repo.get_statistics()
@@ -54,7 +71,7 @@ def health():
         "service": "CookMate Flask API",
         "database": "mysql",
         "counts": counts,
-        "ollama": OllamaServiceManager.get_runtime_status(),
+        "bansos": get_bansos_runtime_status(),
         "gemini": get_gemini_runtime_status(),
     })
 
@@ -243,7 +260,12 @@ def change_password():
         return _error(str(exc),403)
     except ValueError as exc:
         return _error(str(exc),400)
-    return jsonify({"success":True,"message":"Đổi mật khẩu thành công."})
+    session.clear()
+    session.permanent = True
+    session["user_id"] = user["id"]
+    token = secrets.token_urlsafe(32)
+    session["csrf_token"] = token
+    return jsonify({"success":True,"message":"Đổi mật khẩu thành công.","csrfToken":token})
 
 
 @api.post("/auth/force-change-password")
@@ -265,10 +287,16 @@ def force_change_password():
         return _error(str(exc),403)
     except ValueError as exc:
         return _error(str(exc),400)
+    session.clear()
+    session.permanent = True
+    session["user_id"] = updated["id"] if isinstance(updated, dict) and updated.get("id") else user["id"]
+    token = secrets.token_urlsafe(32)
+    session["csrf_token"] = token
     return jsonify({
         "success":True,
         "message":"Mật khẩu đã được cập nhật thành công",
         "user":updated,
+        "csrfToken":token,
     })
 
 
@@ -311,6 +339,84 @@ def recipes():
     return jsonify({"recipes":data,"total":len(data)})
 
 
+@api.get("/recipes/search")
+def recipes_search():
+    q = str(request.args.get("q") or request.args.get("search") or "").strip()
+    mode = str(request.args.get("mode") or "auto").strip().lower()
+    operator = str(request.args.get("operator") or "AND").strip().upper()
+
+    raw_ing_list = request.args.getlist("ingredientIds") or request.args.getlist("ingredientId")
+    ing_ids: list[str] = []
+    for raw_entry in raw_ing_list:
+        for part in str(raw_entry or "").split(","):
+            p = part.strip()
+            if p.isdigit():
+                ing_ids.append(p)
+
+    raw_excl_list = request.args.getlist("excludedIngredients")
+    excluded_list: list[str] = []
+    for raw_entry in raw_excl_list:
+        for part in str(raw_entry or "").split(","):
+            p = part.strip()
+            if p:
+                excluded_list.append(p)
+
+    category_id = int(request.args["categoryId"]) if request.args.get("categoryId", "").isdigit() else None
+    occasion = request.args.get("occasion") or None
+    holiday = request.args.get("holiday") or None
+    difficulty = request.args.get("difficulty") or None
+    max_time = int(request.args["maxTime"]) if request.args.get("maxTime", "").isdigit() else None
+    min_time = int(request.args["minTime"]) if request.args.get("minTime", "").isdigit() else None
+
+    featured_raw = request.args.get("featured")
+    featured = (featured_raw.lower() in ("1", "true", "yes")) if featured_raw is not None else None
+    clarified_raw = request.args.get("clarified")
+    clarified = bool(clarified_raw and clarified_raw.lower() in ("1", "true", "yes"))
+
+    sort = str(request.args.get("sort") or "relevance").strip().lower()
+    try:
+        page = safe_int(request.args.get("page", 1), minimum=1, maximum=10000, default=1)
+        limit = safe_int(request.args.get("limit", 20), minimum=1, maximum=100, default=20)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+    user = current_user()
+    result = ml_search_recipes(
+        q,
+        mode=mode,
+        operator=operator,
+        ingredient_ids=ing_ids,
+        excluded_ingredients=excluded_list or None,
+        category_id=category_id,
+        occasion=occasion,
+        holiday=holiday,
+        difficulty=difficulty,
+        max_time=max_time,
+        min_time=min_time,
+        featured=featured,
+        sort=sort,
+        page=page,
+        limit=limit,
+        clarified=clarified,
+        viewer_user_id=user["id"] if user else None,
+        is_admin=bool(user and user.get("role") == "admin"),
+    )
+    return jsonify(result)
+
+
+@api.get("/recipes/autocomplete")
+def recipes_autocomplete():
+    q = str(request.args.get("q") or "").strip()[:100]
+    if not q:
+        return jsonify({"suggestions": []})
+    try:
+        limit = safe_int(request.args.get("limit", 8), minimum=1, maximum=12, default=8)
+    except ValueError:
+        limit = 8
+    item_type = str(request.args.get("type") or "").strip().lower() or None
+    return jsonify(ml_autocomplete_search(q, limit=limit, item_type=item_type))
+
+
 @api.get("/recipes/my")
 @login_required
 def my_recipes():
@@ -318,17 +424,70 @@ def my_recipes():
     return jsonify({"recipes":data,"total":len(data)})
 
 
+@api.get("/recipes/<recipe_id>/related")
+def related_recipes(recipe_id: str):
+    if not isinstance(recipe_id, str) or not _RELATED_RECIPE_ID_RE.fullmatch(recipe_id):
+        return _error("ID công thức không hợp lệ.", 400)
+    parsed_recipe_id = int(recipe_id)
+    if parsed_recipe_id < 1 or parsed_recipe_id > 2_147_483_647:
+        return _error("ID công thức không hợp lệ.", 400)
+
+    if "limit" not in request.args:
+        limit = 4
+    else:
+        raw_limit = request.args.get("limit")
+        if raw_limit == "":
+            limit = 4
+        elif not isinstance(raw_limit, str) or not _RELATED_LIMIT_RE.fullmatch(raw_limit):
+            return _error("Tham số limit phải là số nguyên từ 1 đến 4.", 400)
+        else:
+            limit = int(raw_limit)
+            if limit < 1 or limit > 4:
+                return _error("Tham số limit phải là số nguyên từ 1 đến 4.", 400)
+
+    raw_debug = str(request.args.get("debug") or "").strip().lower()
+    include_debug = False
+    if raw_debug in ("1", "true"):
+        user = current_user()
+        if user and user.get("role") == "admin":
+            include_debug = True
+
+    try:
+        result = _related_recipe_service.get_related_recipes(
+            parsed_recipe_id,
+            limit=limit,
+            include_debug=include_debug,
+        )
+    except Exception as exc:
+        errno = getattr(exc, "errno", None)
+        current_app.logger.error(
+            "Related recipes lookup failed (%s%s)",
+            type(exc).__name__,
+            f", errno={errno}" if errno else "",
+        )
+        return _error("Không thể tải danh sách công thức liên quan lúc này.", 503)
+
+    if result is None:
+        return _error("Không tìm thấy công thức công khai.", 404)
+    return jsonify(result)
+
+
 @api.get("/recipes/<int:recipe_id>")
 def recipe_detail(recipe_id: int):
+    user=current_user()
     recipe=repo.get_recipe(recipe_id)
     if not recipe:
-        user=current_user()
         if user:
             mine=next((item for item in repo.list_my_recipes(user["id"]) if item["id"]==recipe_id),None)
-            if mine: return jsonify(mine)
+            if mine:
+                mine["ratingCount"]=int(mine.get("reviewCount") or 0)
+                mine["userRating"]=None
+                return jsonify(mine)
         return _error("Không tìm thấy công thức công khai.",404)
     if request.args.get("incrementView") in ("1","true"):
         recipe["views"]=repo.increment_recipe_views(recipe_id)
+    recipe["ratingCount"]=int(recipe.get("reviewCount") or 0)
+    recipe["userRating"]=repo.get_user_recipe_ratings(user["id"],[recipe_id]).get(recipe_id) if user else None
     return jsonify(recipe)
 
 
@@ -488,8 +647,42 @@ def update_recipe(recipe_id: int):
 @login_required
 def delete_recipe(recipe_id: int):
     user=current_user()
-    deleted=repo.delete_recipe(recipe_id,user["id"],admin=user["role"]=="admin")
-    return jsonify({"success":True,"deletedId":recipe_id}) if deleted else _error("Không tìm thấy công thức của bạn.",404)
+    try:
+        deleted=repo.delete_recipe(recipe_id,user["id"],admin=user["role"]=="admin")
+    except PermissionError as exc:
+        return _error(str(exc),403)
+    if not deleted:
+        return _error("Không tìm thấy công thức.",404)
+    return jsonify({"success":True,"deletedId":recipe_id})
+
+
+@api.get("/recipes/<int:recipe_id>/rating")
+def get_recipe_rating(recipe_id: int):
+    user=current_user()
+    summary=repo.get_recipe_rating_summary(
+        recipe_id,
+        user["id"] if user else None,
+        is_admin=bool(user and user.get("role")=="admin"),
+    )
+    if not summary:
+        return _error("Không tìm thấy công thức.",404)
+    return jsonify({"success":True,**summary})
+
+
+@api.route("/recipes/<int:recipe_id>/rating", methods=["POST", "PUT"])
+@login_required
+def submit_recipe_rating(recipe_id: int):
+    body=_body()
+    user=current_user()
+    try:
+        result=repo.rate_recipe(recipe_id,user["id"],body.get("rating"))
+        return jsonify({"success":True,**result})
+    except LookupError as exc:
+        return _error(str(exc),404)
+    except PermissionError as exc:
+        return jsonify({"success":False,"error":str(exc),"code":"SELF_RATING_FORBIDDEN"}),403
+    except ValueError as exc:
+        return _error(str(exc),400)
 
 
 @api.get("/recipes/<int:recipe_id>/scale")
@@ -505,7 +698,8 @@ def scale_recipe(recipe_id: int):
 @api.post("/recipes/ai-search")
 def ai_search():
     try:
-        query=clean_text(_body().get("query") or _body().get("dishName") or _body().get("dish"),maximum=200,required=True)
+        body=_body()
+        query=clean_text(body.get("query") or body.get("q") or body.get("dishName") or body.get("dish"),maximum=200,required=True)
         return jsonify(search_online(query))
     except ValueError as exc:
         return _error(str(exc))
@@ -558,7 +752,10 @@ def ingredients():
 @api.get("/ingredients/search")
 def search_ingredients():
     query = str(request.args.get("q") or "").strip()
-    limit = safe_int(request.args.get("limit", 15), minimum=1, maximum=30, default=15)
+    try:
+        limit = safe_int(request.args.get("limit", 15), minimum=1, maximum=30, default=15)
+    except ValueError as exc:
+        return _error(str(exc), 400)
     rows = nutrition_repo.search_ingredients_with_synonyms(query, limit=limit) if query else []
     return jsonify({"success": True, "query": query, "ingredients": rows, "total": len(rows)})
 
@@ -680,19 +877,30 @@ def admin_delete_recipe(recipe_id: int):
     return jsonify({"success":True,"deletedId":recipe_id,"message":"Đã xóa công thức thành công"})
 
 
+def _approve_recipe_action(recipe_id: int):
+    try:
+        row=repo.moderate_recipe(recipe_id,current_user()["id"],"APPROVED")
+    except repo.EditorialApprovalBlockedError as exc:
+        return _error(str(exc),409)
+    return jsonify({"success":True,"recipe":row}) if row else _error("Công thức không còn ở trạng thái chờ duyệt.",409)
+
+
+def _reject_recipe_action(recipe_id: int):
+    reason=clean_text(_body().get("reason") or _body().get("rejectionReason") or "",maximum=500)
+    row=repo.moderate_recipe(recipe_id,current_user()["id"],"REJECTED",reason=reason)
+    return jsonify({"success":True,"recipe":row}) if row else _error("Công thức không còn ở trạng thái chờ duyệt.",409)
+
+
 @api.post("/admin/recipes/<int:recipe_id>/approve")
 @admin_required
 def admin_approve_recipe(recipe_id: int):
-    row=repo.moderate_recipe(recipe_id,current_user()["id"],"APPROVED")
-    return jsonify({"success":True,"recipe":row}) if row else _error("Công thức không còn ở trạng thái chờ duyệt.",409)
+    return _approve_recipe_action(recipe_id)
 
 
 @api.post("/admin/recipes/<int:recipe_id>/reject")
 @admin_required
 def admin_reject_recipe(recipe_id: int):
-    reason=clean_text(_body().get("reason") or _body().get("rejectionReason") or "",maximum=500)
-    row=repo.moderate_recipe(recipe_id,current_user()["id"],"REJECTED",reason=reason)
-    return jsonify({"success":True,"recipe":row}) if row else _error("Công thức không còn ở trạng thái chờ duyệt.",409)
+    return _reject_recipe_action(recipe_id)
 
 
 @api.post("/admin/recipes/<int:recipe_id>/clarify")
@@ -742,6 +950,7 @@ def _validate_admin_ingredient_payload(body: dict[str, Any]) -> dict[str, Any]:
 @api.get("/admin/ingredients")
 @admin_required
 def admin_list_ingredients():
+    repo.ensure_schema_bootstrapped()
     status_filter = str(request.args.get("filter") or "all").strip()
     query = str(request.args.get("q") or "").strip()
     category = str(request.args.get("category") or "").strip()
@@ -752,6 +961,7 @@ def admin_list_ingredients():
 @api.get("/admin/ingredients/<int:ingredient_id>")
 @admin_required
 def admin_ingredient_detail(ingredient_id: int):
+    repo.ensure_schema_bootstrapped()
     detail = nutrition_repo.admin_get_ingredient_detail(ingredient_id)
     return jsonify({"success": True, **detail}) if detail else _error("Không tìm thấy nguyên liệu.", 404)
 
@@ -831,13 +1041,13 @@ def read_notification(notification_id: int):
 @api.post("/recipes/<int:recipe_id>/approve")
 @admin_required
 def approve_recipe_compat(recipe_id: int):
-    return admin_approve_recipe.__wrapped__.__wrapped__(recipe_id)
+    return _approve_recipe_action(recipe_id)
 
 
 @api.post("/recipes/<int:recipe_id>/reject")
 @admin_required
 def reject_recipe_compat(recipe_id: int):
-    return admin_reject_recipe.__wrapped__.__wrapped__(recipe_id)
+    return _reject_recipe_action(recipe_id)
 
 
 @api.get("/admin/users")
@@ -863,37 +1073,652 @@ def admin_statistics():
     return jsonify(repo.get_statistics())
 
 
+@api.get("/admin/statistics/trends")
+@admin_required
+def admin_statistics_trends():
+    granularity = request.args.get("granularity", "week")
+    start_date = request.args.get("startDate") or request.args.get("start_date")
+    end_date = request.args.get("endDate") or request.args.get("end_date")
+    try:
+        return jsonify(repo.get_admin_statistics_trends(granularity, start_date, end_date))
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.get("/admin/translations/stats")
+@admin_required
+def admin_translations_stats():
+    return jsonify(admin_translation_service.get_translation_stats())
+
+
+@api.get("/admin/translations")
+@admin_required
+def admin_translations_list():
+    try:
+        page = safe_int(request.args.get("page", 1), minimum=1, maximum=10000, default=1)
+        limit = safe_int(request.args.get("limit", 20), minimum=1, maximum=100, default=20)
+        data = admin_translation_service.list_translations(
+            trans_type=str(request.args.get("type") or "recipe"),
+            q=str(request.args.get("q") or ""),
+            status=str(request.args.get("status") or "all"),
+            source=str(request.args.get("source") or "all"),
+            date_field=str(request.args.get("date_field") or "created_at"),
+            date_from=str(request.args.get("date_from") or ""),
+            date_to=str(request.args.get("date_to") or ""),
+            page=page,
+            limit=limit,
+        )
+        return jsonify(data)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.get("/admin/translations/<trans_type>/<int:trans_id>")
+@admin_required
+def admin_translation_detail(trans_type: str, trans_id: int):
+    try:
+        detail = admin_translation_service.get_translation_detail(trans_type, trans_id)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    if not detail:
+        return _error("Không tìm thấy bản dịch.", 404)
+    return jsonify(detail)
+
+
+@api.post("/admin/translations")
+@admin_required
+def admin_translation_create():
+    user = current_user()
+    try:
+        item = admin_translation_service.create_translation(_body(), user["id"])
+        return jsonify({"success": True, "item": item}), 201
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except admin_translation_service.ConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.put("/admin/translations/<trans_type>/<int:trans_id>")
+@admin_required
+def admin_translation_update(trans_type: str, trans_id: int):
+    user = current_user()
+    try:
+        item = admin_translation_service.update_translation(trans_type, trans_id, _body(), user["id"])
+        return jsonify({"success": True, "item": item})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except admin_translation_service.ConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/translations/<trans_type>/<int:trans_id>/approve")
+@admin_required
+def admin_translation_approve(trans_type: str, trans_id: int):
+    user = current_user()
+    try:
+        item = admin_translation_service.approve_translation(trans_type, trans_id, user["id"])
+        return jsonify({"success": True, "item": item})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except admin_translation_service.ConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/translations/<trans_type>/<int:trans_id>/reject")
+@admin_required
+def admin_translation_reject(trans_type: str, trans_id: int):
+    user = current_user()
+    reason = clean_text(_body().get("reason") or "", maximum=500)
+    try:
+        item = admin_translation_service.reject_translation(trans_type, trans_id, reason, user["id"])
+        return jsonify({"success": True, "item": item})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except admin_translation_service.ConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/translations/<trans_type>/<int:trans_id>/deactivate")
+@admin_required
+def admin_translation_deactivate(trans_type: str, trans_id: int):
+    user = current_user()
+    try:
+        item = admin_translation_service.deactivate_translation(trans_type, trans_id, user["id"])
+        return jsonify({"success": True, "item": item})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except admin_translation_service.ConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/translations/<trans_type>/<int:trans_id>/restore")
+@admin_required
+def admin_translation_restore(trans_type: str, trans_id: int):
+    user = current_user()
+    try:
+        item = admin_translation_service.restore_translation(trans_type, trans_id, user["id"])
+        return jsonify({"success": True, "item": item})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except admin_translation_service.ConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/translations/<trans_type>/<int:trans_id>/retry")
+@admin_required
+def admin_translation_retry(trans_type: str, trans_id: int):
+    try:
+        res = admin_translation_service.retry_translation(trans_type, trans_id)
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+    if not res.get("ok"):
+        return jsonify({"success": False, "error": res.get("error") or "Thử dịch lại AI thất bại.", "item": res.get("item")}), 502
+    return jsonify({"success": True, "item": res.get("item")})
+
+
+@api.get("/admin/editorial/stats")
+@admin_required
+def admin_editorial_stats():
+    return jsonify(editorial_service.get_editorial_stats())
+
+
+@api.get("/admin/editorial")
+@admin_required
+def admin_editorial_list():
+    try:
+        page = safe_int(request.args.get("page", 1), minimum=1, maximum=10000, default=1)
+        limit = safe_int(request.args.get("limit", 20), minimum=1, maximum=100, default=20)
+        data = editorial_service.list_editorial_queue(
+            q=str(request.args.get("q") or ""),
+            editorial_status=str(request.args.get("editorial_status") or request.args.get("status") or "all"),
+            priority=str(request.args.get("priority") or "all"),
+            queue_group=str(request.args.get("queue_group") or request.args.get("group") or "all"),
+            page=page,
+            limit=limit,
+        )
+        return jsonify(data)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.get("/admin/editorial/<int:recipe_id>")
+@admin_required
+def admin_editorial_detail(recipe_id: int):
+    detail = editorial_service.get_editorial_detail(recipe_id)
+    if not detail:
+        return _error("Không tìm thấy công thức cần biên tập.", 404)
+    return jsonify(detail)
+
+
+@api.put("/admin/editorial/<int:recipe_id>/draft")
+@admin_required
+def admin_editorial_save_draft(recipe_id: int):
+    user = current_user()
+    try:
+        detail = editorial_service.save_editorial_draft(recipe_id, _body(), user["id"])
+        return jsonify({"success": True, "detail": detail})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except editorial_service.EditorialConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/editorial/<int:recipe_id>/apply")
+@admin_required
+def admin_editorial_apply(recipe_id: int):
+    user = current_user()
+    body = _body()
+    mode = str(body.get("mode") or "apply_approved").strip()
+    note = clean_text(body.get("note") or body.get("editorNote") or "", maximum=1000)
+    draft_payload = body.get("payload") if isinstance(body.get("payload"), dict) else None
+    try:
+        detail = editorial_service.apply_editorial_change(
+            recipe_id,
+            user["id"],
+            mode=mode,
+            payload=draft_payload,
+            note=note,
+        )
+        return jsonify({"success": True, "detail": detail})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except editorial_service.EditorialConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/editorial/<int:recipe_id>/reject")
+@admin_required
+def admin_editorial_reject(recipe_id: int):
+    user = current_user()
+    body = _body()
+    reason = clean_text(body.get("reason") or body.get("rejectionReason") or "", maximum=500)
+    note = clean_text(body.get("note") or body.get("editorNote") or "", maximum=1000)
+    try:
+        detail = editorial_service.reject_editorial_item(
+            recipe_id,
+            user["id"],
+            reason=reason,
+            note=note,
+        )
+        return jsonify({"success": True, "detail": detail})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except editorial_service.EditorialConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.post("/admin/editorial/<int:recipe_id>/rollback")
+@admin_required
+def admin_editorial_rollback(recipe_id: int):
+    user = current_user()
+    body = _body()
+    raw_rev_id = body.get("revisionId") if body.get("revisionId") is not None else body.get("revision_id")
+    if raw_rev_id is None or str(raw_rev_id).strip() == "":
+        return _error("Vui lòng chọn phiên bản cần khôi phục (revisionId).", 400)
+    try:
+        revision_id = safe_int(raw_rev_id, minimum=1, maximum=2_147_483_647)
+    except ValueError:
+        return _error("Mã phiên bản (revisionId) không hợp lệ.", 400)
+
+    snapshot_side = str(body.get("snapshotSide") or body.get("snapshot_side") or "before").strip().lower()
+    note = clean_text(body.get("note") or body.get("editorNote") or "", maximum=1000)
+    try:
+        detail = editorial_service.rollback_editorial_revision(
+            recipe_id,
+            revision_id,
+            user["id"],
+            snapshot_side=snapshot_side,
+            note=note,
+        )
+        return jsonify({"success": True, "detail": detail})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except editorial_service.EditorialConflictError as exc:
+        return _error(str(exc), 409)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
 @api.get("/recipes/<int:recipe_id>/comments")
 def recipe_comments(recipe_id: int):
-    if not repo.get_recipe(recipe_id): return _error("Không tìm thấy công thức công khai.",404)
-    rows=repo.list_comments(recipe_id)
-    return jsonify({"comments":rows,"total":len(rows)})
+    user = current_user()
+    recipe = repo.get_recipe(recipe_id)
+    if not recipe:
+        priv = repo.get_recipe(recipe_id, include_private=True)
+        is_admin = bool(user and user.get("role") == "admin")
+        is_author = bool(
+            user
+            and priv
+            and priv.get("authorId") is not None
+            and int(priv["authorId"]) == int(user["id"])
+        )
+        if not priv or (not is_admin and not is_author):
+            return _error("Không tìm thấy công thức công khai.", 404)
+    rows = comment_repo.list_public_recipe_comments(recipe_id)
+    payload: dict[str, Any] = {"comments": rows, "total": len(rows)}
+    if user:
+        payload["myComments"] = comment_repo.list_user_comments(user["id"], recipe_id=recipe_id)
+    return jsonify(payload)
+
+
+def _extract_raw_comment_text(body: dict[str, Any]) -> str:
+    raw = body.get("comment") if "comment" in body else body.get("content")
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise CommentValidationError("Nội dung bình luận không hợp lệ.")
+    return raw
 
 
 @api.post("/recipes/<int:recipe_id>/comments")
 @login_required
 def add_recipe_comment(recipe_id: int):
+    body = _body()
+    tamper = has_tamper_fields(body)
+    if tamper:
+        return _error(
+            f"Không được phép gửi trường kiểm duyệt từ phía client: {', '.join(tamper)}.",
+            400,
+        )
+
+    recipe = repo.get_recipe(recipe_id)
+    if not recipe:
+        return _error("Không tìm thấy công thức công khai.", 404)
+
+    user = current_user()
     try:
-        item=repo.add_comment(recipe_id,current_user(),_body())
-        return jsonify({"success":True,"comment":item}),201
-    except ValueError as exc:
-        return _error(str(exc),404 if "không tìm thấy" in str(exc).lower() else 400)
+        raw_text = _extract_raw_comment_text(body)
+        norm_preview = normalize_comment_text(raw_text)
+        content_hash = str(norm_preview.get("content_hash") or "")
+        recent_count, secs_ago = comment_repo.count_recent_user_comments(user["id"])
+        dup_window = int(current_app.config.get("COMMENT_DUPLICATE_WINDOW_SECONDS", 300))
+        dup_count = comment_repo.find_recent_duplicate_comment(
+            user["id"],
+            recipe_id,
+            content_hash,
+            window_seconds=dup_window,
+        )
+        cross_dup_count = comment_repo.count_cross_recipe_duplicates(
+            user["id"],
+            recipe_id,
+            content_hash,
+        )
+        prev_rejected_count = comment_repo.count_previously_rejected_duplicates(
+            user["id"],
+            content_hash,
+        )
+        mod_res = moderate_comment_submission(
+            raw_text,
+            user_id=user["id"],
+            recipe_id=recipe_id,
+            recipe_title=str(recipe.get("title") or ""),
+            is_edit=False,
+            duplicate_count=dup_count,
+            cross_recipe_duplicate_count=cross_dup_count,
+            previously_rejected_count=prev_rejected_count,
+            recent_post_count=recent_count,
+            seconds_since_last_post=secs_ago,
+            enforce_rate_limit=True,
+        )
+        item = comment_repo.create_moderated_comment(recipe_id, user, mod_res)
+        return (
+            jsonify(
+                {
+                    "success": True,
+                    "comment": item,
+                    "moderationStatus": mod_res["status"],
+                    "message": mod_res["user_status_message"],
+                }
+            ),
+            201,
+        )
+    except CommentRateLimitError as exc:
+        resp = jsonify(
+            {
+                "success": False,
+                "error": str(exc),
+                "retryAfter": exc.retry_after_seconds,
+            }
+        )
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(exc.retry_after_seconds)
+        return resp
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except (CommentValidationError, ValueError) as exc:
+        return _error(str(exc), 400)
+
+
+def _handle_edit_comment(comment_id: int, expected_recipe_id: int | None = None):
+    body = _body()
+    tamper = has_tamper_fields(body)
+    if tamper:
+        return _error(
+            f"Không được phép gửi trường kiểm duyệt từ phía client: {', '.join(tamper)}.",
+            400,
+        )
+
+    existing = comment_repo.get_comment_by_id(comment_id)
+    if not existing:
+        return _error("Không tìm thấy bình luận.", 404)
+    if expected_recipe_id is not None and int(existing["recipe_id"]) != int(expected_recipe_id):
+        return _error("Không tìm thấy bình luận.", 404)
+
+    recipe_id = int(existing["recipe_id"])
+    recipe = repo.get_recipe(recipe_id)
+    if not recipe:
+        return _error("Không tìm thấy công thức công khai.", 404)
+
+    user = current_user()
+    if int(existing["user_id"]) != int(user["id"]):
+        return _error("Bạn chỉ được chỉnh sửa bình luận của chính mình.", 403)
+
+    curr_status = str(existing.get("status") or "PENDING_REVIEW").upper()
+    if curr_status not in EDITABLE_USER_STATUSES:
+        return _error("Bình luận ở trạng thái hiện tại không thể chỉnh sửa.", 409)
+
+    try:
+        raw_text = _extract_raw_comment_text(body)
+        norm_preview = normalize_comment_text(raw_text)
+        content_hash = str(norm_preview.get("content_hash") or "")
+        recent_count, secs_ago = comment_repo.count_recent_user_comments(user["id"])
+        dup_window = int(current_app.config.get("COMMENT_DUPLICATE_WINDOW_SECONDS", 300))
+        dup_count = comment_repo.find_recent_duplicate_comment(
+            user["id"],
+            recipe_id,
+            content_hash,
+            window_seconds=dup_window,
+            exclude_comment_id=comment_id,
+        )
+        cross_dup_count = comment_repo.count_cross_recipe_duplicates(
+            user["id"],
+            recipe_id,
+            content_hash,
+            exclude_comment_id=comment_id,
+        )
+        prev_rejected_count = comment_repo.count_previously_rejected_duplicates(
+            user["id"],
+            content_hash,
+            exclude_comment_id=comment_id,
+        )
+        mod_res = moderate_comment_submission(
+            raw_text,
+            user_id=user["id"],
+            recipe_id=recipe_id,
+            recipe_title=str(recipe.get("title") or ""),
+            is_edit=True,
+            duplicate_count=dup_count,
+            cross_recipe_duplicate_count=cross_dup_count,
+            previously_rejected_count=prev_rejected_count,
+            recent_post_count=recent_count,
+            seconds_since_last_post=secs_ago,
+            enforce_rate_limit=True,
+        )
+        updated = comment_repo.update_edited_comment(comment_id, user["id"], mod_res)
+        return jsonify(
+            {
+                "success": True,
+                "comment": updated,
+                "moderationStatus": mod_res["status"],
+                "message": mod_res["user_status_message"],
+            }
+        )
+    except CommentRateLimitError as exc:
+        resp = jsonify(
+            {
+                "success": False,
+                "error": str(exc),
+                "retryAfter": exc.retry_after_seconds,
+            }
+        )
+        resp.status_code = 429
+        resp.headers["Retry-After"] = str(exc.retry_after_seconds)
+        return resp
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except PermissionError as exc:
+        return _error(str(exc), 403)
+    except CommentStateTransitionError as exc:
+        return _error(str(exc), 409)
+    except (CommentValidationError, ValueError) as exc:
+        return _error(str(exc), 400)
+
+
+@api.put("/recipes/<int:recipe_id>/comments/<int:comment_id>")
+@login_required
+def edit_recipe_comment(recipe_id: int, comment_id: int):
+    return _handle_edit_comment(comment_id, expected_recipe_id=recipe_id)
+
+
+@api.put("/comments/<int:comment_id>")
+@login_required
+def edit_comment(comment_id: int):
+    return _handle_edit_comment(comment_id, expected_recipe_id=None)
+
+
+@api.get("/comments/my")
+@login_required
+def my_comments():
+    items = comment_repo.list_user_comments(current_user()["id"])
+    return jsonify({"success": True, "comments": items, "total": len(items)})
 
 
 @api.get("/comments")
 @admin_required
 def comments():
-    rows=repo.list_comments()
-    return jsonify({"comments":rows,"total":len(rows)})
+    rows = repo.list_comments(approved_only=False)
+    return jsonify({"comments": rows, "total": len(rows)})
 
 
 @api.delete("/comments/<int:comment_id>")
 @login_required
 def delete_comment(comment_id: int):
-    user=current_user()
+    user = current_user()
     try:
-        return jsonify({"success":True,"deletedId":comment_id}) if repo.delete_comment(comment_id,user["id"],admin=user["role"]=="admin") else _error("Không tìm thấy bình luận.",404)
-    except PermissionError as exc:return _error(str(exc),403)
+        deleted = repo.delete_comment(comment_id, user["id"], admin=user["role"] == "admin")
+        return jsonify({"success": True, "deletedId": comment_id}) if deleted else _error("Không tìm thấy bình luận.", 404)
+    except PermissionError as exc:
+        return _error(str(exc), 403)
+
+
+@api.get("/admin/comments/stats")
+@admin_required
+def admin_comments_stats():
+    return jsonify(comment_repo.get_admin_comment_stats())
+
+
+@api.get("/admin/comments")
+@admin_required
+def admin_comments_list():
+    try:
+        page = safe_int(request.args.get("page", 1), minimum=1, maximum=10000, default=1)
+        limit = safe_int(request.args.get("limit", 20), minimum=1, maximum=100, default=20)
+        raw_uid = request.args.get("user_id") or request.args.get("userId")
+        raw_rid = request.args.get("recipe_id") or request.args.get("recipeId")
+        user_id = safe_int(raw_uid, minimum=1, maximum=2_147_483_647) if raw_uid not in (None, "") else None
+        recipe_id = safe_int(raw_rid, minimum=1, maximum=2_147_483_647) if raw_rid not in (None, "") else None
+        data = comment_repo.list_admin_comments(
+            status=str(request.args.get("status") or "all"),
+            category=str(request.args.get("category") or "all"),
+            severity=str(request.args.get("severity") or "all"),
+            ai_decision=str(request.args.get("ai_decision") or request.args.get("aiDecision") or "all"),
+            user_id=user_id,
+            recipe_id=recipe_id,
+            q=str(request.args.get("q") or ""),
+            date_from=str(request.args.get("date_from") or request.args.get("dateFrom") or ""),
+            date_to=str(request.args.get("date_to") or request.args.get("dateTo") or ""),
+            page=page,
+            limit=limit,
+        )
+        return jsonify(data)
+    except ValueError as exc:
+        return _error(str(exc), 400)
+
+
+@api.get("/admin/comments/<int:comment_id>")
+@admin_required
+def admin_comment_detail(comment_id: int):
+    detail = comment_repo.get_admin_comment_detail(comment_id)
+    return jsonify(detail) if detail else _error("Không tìm thấy bình luận.", 404)
+
+
+@api.get("/admin/comments/<int:comment_id>/history")
+@admin_required
+def admin_comment_history(comment_id: int):
+    existing = comment_repo.get_comment_by_id(comment_id)
+    history = comment_repo.get_comment_moderation_history(comment_id)
+    if not existing and not history:
+        return _error("Không tìm thấy bình luận.", 404)
+    return jsonify({"success": True, "commentId": comment_id, "history": history, "total": len(history)})
+
+
+def _handle_admin_comment_action(comment_id: int, action: str):
+    body = _body()
+    reason = str(body.get("reason") or body.get("note") or body.get("moderationNote") or "")
+    try:
+        detail = comment_repo.apply_admin_action(comment_id, action, current_user(), reason=reason)
+        return jsonify({"success": True, "comment": detail, "stats": comment_repo.get_admin_comment_stats()})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except CommentStateTransitionError as exc:
+        msg = str(exc)
+        status_code = 409 if any(k in msg for k in ("đã ở trạng thái", "không thể chuyển", "Không thể khôi phục")) else 400
+        return _error(msg, status_code)
+
+
+@api.post("/admin/comments/<int:comment_id>/approve")
+@admin_required
+def admin_approve_comment(comment_id: int):
+    return _handle_admin_comment_action(comment_id, "approve")
+
+
+@api.post("/admin/comments/<int:comment_id>/reject")
+@admin_required
+def admin_reject_comment(comment_id: int):
+    return _handle_admin_comment_action(comment_id, "reject")
+
+
+@api.post("/admin/comments/<int:comment_id>/request-edit")
+@admin_required
+def admin_request_edit_comment(comment_id: int):
+    return _handle_admin_comment_action(comment_id, "request_edit")
+
+
+@api.post("/admin/comments/<int:comment_id>/hide")
+@admin_required
+def admin_hide_comment(comment_id: int):
+    return _handle_admin_comment_action(comment_id, "hide")
+
+
+@api.post("/admin/comments/<int:comment_id>/restore")
+@admin_required
+def admin_restore_comment(comment_id: int):
+    return _handle_admin_comment_action(comment_id, "restore")
+
+
+@api.post("/admin/comments/bulk-action")
+@admin_required
+def admin_bulk_comment_action():
+    body = _body()
+    raw_ids = body.get("commentIds") if "commentIds" in body else body.get("comment_ids")
+    if not isinstance(raw_ids, list):
+        return _error("commentIds phải là một danh sách.", 400)
+    action = str(body.get("action") or "")
+    reason = str(body.get("reason") or body.get("note") or "")
+    try:
+        result = comment_repo.apply_bulk_admin_action(raw_ids, action, current_user(), reason=reason)
+        return jsonify({"success": True, **result})
+    except LookupError as exc:
+        return _error(str(exc), 404)
+    except CommentStateTransitionError as exc:
+        return _error(str(exc), 400)
+
+
+@api.get("/admin/users/<int:user_id>")
+@admin_required
+def admin_user_detail(user_id: int):
+    summary = comment_repo.get_admin_user_summary(user_id)
+    return jsonify({"success": True, "user": summary}) if summary else _error("Không tìm thấy tài khoản.", 404)
 
 
 @api.post("/nutrition/estimate")
@@ -1025,7 +1850,15 @@ def chatbot():
     chat=repo.get_chat_session(session_id)
     recipe_id=body.get("recipe_id") or body.get("recipeId") or chat.get("context_recipe_id")
     history=repo.get_chat_history(session_id)
-    result=answer_message(message,recipe_id=int(recipe_id) if recipe_id else None,history=history)
+    user=current_user()
+    result=answer_message(
+        message,
+        recipe_id=int(recipe_id) if recipe_id else None,
+        history=history,
+        clarified=bool(body.get("clarified")),
+        viewer_user_id=user["id"] if user else None,
+        is_admin=bool(user and user.get("role")=="admin"),
+    )
     if result["classification"] not in ("EMPTY","TOO_LONG"):
         repo.save_chat_messages(session_id,message,result["reply"])
     status_by_error={
@@ -1035,7 +1868,6 @@ def chatbot():
         "AI_EXPIRED_REVOKED_API_KEY":503,
         "AI_PERMISSION_DENIED":503,
         "AI_SERVICE_UNAVAILABLE":503,
-        "AI_OLLAMA_UNAVAILABLE":503,
         "AI_INVALID_INPUT":400,
         "AI_REQUEST_REJECTED":400,
     }
@@ -1063,19 +1895,25 @@ def chatbot_feedback():
 
 @api.get("/chatbot/config")
 def chatbot_config():
+    from backend.bansos_client import get_bansos_runtime_status
     from backend.config import validate_gemini_configuration
-    validation=validate_gemini_configuration()
-    local_configured=bool(current_app.config.get("OLLAMA_BASE_URL") and current_app.config.get("OLLAMA_MODEL"))
+
+    validation = validate_gemini_configuration()
+    bansos_status = get_bansos_runtime_status()
+    primary_configured = bool(bansos_status.get("configured"))
+    fallback_configured = bool(validation["configured"])
     return jsonify({
-        "success":True,
-        "configured":local_configured,
-        "localConfigured":local_configured,
-        "localModel":current_app.config.get("OLLAMA_MODEL"),
-        "fallbackConfigured":bool(validation["configured"]),
-        "inputKeyEnabled":False,
-        "apiKeyStatus":validation["api_key_status"],
-        "apiKeyValidity":validation["api_key_validity"],
-        "keyConflict":validation["api_key_conflict"],
-        "errors":list(validation["errors"]),
+        "success": True,
+        "configured": bool(primary_configured or fallback_configured),
+        "primaryConfigured": primary_configured,
+        "primaryProvider": "bansos",
+        "primaryModel": bansos_status.get("model", ""),
+        "baseUrl": bansos_status.get("base_url", ""),
+        "fallbackConfigured": fallback_configured,
+        "inputKeyEnabled": False,
+        "apiKeyStatus": validation["api_key_status"],
+        "apiKeyValidity": validation["api_key_validity"],
+        "keyConflict": validation["api_key_conflict"],
+        "errors": list(validation["errors"]),
     })
 

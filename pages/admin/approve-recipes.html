@@ -88,6 +88,10 @@
             <i class="fa-solid fa-carrot"></i>
             <span>Quản lý Nguyên liệu</span>
           </a>
+          <a href="translations.html" class="admin-sidebar__link" data-tooltip="Quản lý bản dịch" title="Quản lý bản dịch">
+            <i class="fa-solid fa-language"></i>
+            <span>Quản lý bản dịch</span>
+          </a>
         </div>
 
         <div class="admin-sidebar__section">
@@ -104,7 +108,7 @@
 
         <div class="admin-sidebar__section">
           <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
-          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" data-action="logout" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span>Đăng xuất</span>
           </button>
@@ -134,10 +138,10 @@
         <div class="admin-header__actions">
           <a href="recipe-form.html" class="btn btn-primary btn-sm btn-admin-post" aria-label="Đăng món mới">
             <i class="fa-solid fa-plus"></i>
-            <span class="btn-text-full">Đăng món mới (Admin)</span>
+            <span class="btn-text-full">Đăng món mới</span>
             <span class="btn-text-mobile">Đăng món mới</span>
           </a>
-          <button class="btn btn-ghost btn-sm" onclick="handleLogout()" title="Đăng xuất" aria-label="Đăng xuất">
+          <button class="btn btn-ghost btn-sm" data-action="logout" title="Đăng xuất" aria-label="Đăng xuất">
             <i class="fa-solid fa-right-from-bracket"></i>
           </button>
         </div>
@@ -274,7 +278,7 @@
         return `
           <tr id="pending-recipe-row-${r.id}">
             <td>
-              <img src="${escapeHtml(imgSrc)}" alt="" style="width: 48px; height: 48px; border-radius: 8px; object-fit: cover;" onerror="handleImageError(this)">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(r.title || r.name || '')}" style="width: 48px; height: 48px; border-radius: 8px; object-fit: cover;" data-img-fallback="placeholder">
             </td>
             <td>
               <div class="font-bold text-sm text-primary">${escapeHtml(r.title || r.name)}</div>

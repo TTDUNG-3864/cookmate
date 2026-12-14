@@ -89,8 +89,17 @@
 
       function renderPills() {
         pills.innerHTML = occasions.map(function(o) {
-          return '<button class="tag ' + (o === activeOccasion ? 'tag-active' : '') + '" onclick="filterHolidayOccasion(\'' + o.replace(/'/g, "\\'") + '\')" role="tab" aria-selected="' + (o === activeOccasion) + '">' + o + '</button>';
+          return '<button class="tag ' + (o === activeOccasion ? 'tag-active' : '') + '" data-holiday-occasion="' + escapeHtml(o) + '" role="tab" aria-selected="' + (o === activeOccasion) + '">' + escapeHtml(o) + '</button>';
         }).join('');
+      }
+
+      if (!pills.dataset.holidayBound) {
+        pills.dataset.holidayBound = '1';
+        pills.addEventListener('click', function(e) {
+          var btn = e.target && e.target.closest ? e.target.closest('button[data-holiday-occasion]') : null;
+          if (!btn) return;
+          window.filterHolidayOccasion(btn.getAttribute('data-holiday-occasion') || '');
+        });
       }
 
       window.filterHolidayOccasion = function(occ) {

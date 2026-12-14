@@ -6,12 +6,16 @@ from __future__ import annotations
 import logging
 import hmac
 import os
+from pathlib import Path
+import re
+import secrets
 import threading
 from typing import Any
 
-from flask import Flask, jsonify, request, send_from_directory, session
+from flask import Flask, Response, abort, g, jsonify, request, send_from_directory, session
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import safe_join
 
 from backend.config import BASE_DIR, Config, apply_environment_defaults
 from backend.database.connection import check_database, fetch_all
@@ -35,6 +39,73 @@ FORCE_PASSWORD_CHANGE_ALLOWED_PATHS = frozenset({
     "/api/health",
 })
 
+_SCRIPT_TAG_RE = re.compile(r"<script(?=\s|>)(?![^>]*\bnonce=)([^>]*)>", re.IGNORECASE)
+
+# Exact SHA-256 hashes strictly for seam-locked static inline event handlers
+# (pages/admin/recipes.html editorial modal footer checked by Phase 8 test seam,
+# pages/recipes.html resetAllFilters() checked by multilingual search test seam,
+# and assets/js/chatbot.js recipe card image onerror fallback).
+_SEAM_LOCKED_INLINE_HANDLER_HASHES = (
+    "'sha256-F5KIAgebW8IapKqeun1r1pamR0Hom3HzaY3cNMF22qM='",  # submitEditorialDraft()
+    "'sha256-qd6qu0mJxrP0ALlNIO4ZO8BnZwMTVXghj47J7NUrqGw='",  # submitEditorialHoldPending()
+    "'sha256-gisQ8vYX0H2L9kwhoDV9kGIuOiw7CAhFfQ0U8vn0SkU='",  # submitEditorialApply('apply_approved')
+    "'sha256-GbgMc9KKoG7RU9fAtGVF3EatUoGzvtVEWrMt3CQzZdo='",  # openEditorialRejectDialog()
+    "'sha256-iZLbB1fCQeS6/o1vY/bX/S52f83DaijiE19nrX19jW0='",  # submitEditorialApply('resubmit_pending')
+    "'sha256-9lj+ybyhQz3akZS8ulWKp0gQbGnPzJbFrXCaywszXT4='",  # submitStandardRecipeApprove()
+    "'sha256-TfUu6KhAUYLZILgQXNK6VPrcSH5hXOjf+1lUET5/D4Y='",  # closeEditorialModal()
+    "'sha256-w3+orDSDEzaQudfcp80u6Yuw0RekF1iWehuOrHgK2p0='",  # if(typeof handleImageError==='function')handleImageError(this)
+    "'sha256-V0wLotTENsB15PYdtj0COHGu5yycqFmqvph9AwdAaAI='",  # resetAllFilters()
+)
+
+
+def _get_csp_nonce() -> str:
+    nonce = getattr(g, "csp_nonce", None)
+    if not nonce:
+        nonce = secrets.token_urlsafe(16)
+        g.csp_nonce = nonce
+    return str(nonce)
+
+
+def _inject_csp_nonce(html_text: str, nonce: str) -> str:
+    return _SCRIPT_TAG_RE.sub(lambda m: f'<script nonce="{nonce}"{m.group(1)}>', html_text)
+
+
+def _build_html_csp(nonce: str) -> str:
+    script_src = " ".join(["'self'", f"'nonce-{nonce}'", "'unsafe-hashes'", *_SEAM_LOCKED_INLINE_HANDLER_HASHES])
+    directives = [
+        "default-src 'self'",
+        f"script-src {script_src}",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com",
+        "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:",
+        "img-src 'self' https: data: blob:",
+        "connect-src 'self'",
+        "frame-src 'self'",
+        "frame-ancestors 'self'",
+        "object-src 'none'",
+        "base-uri 'self'",
+        "form-action 'self'",
+    ]
+    return "; ".join(directives)
+
+
+def _serve_html_with_nonce(directory: Path, filename: str) -> Response:
+    if not filename.lower().endswith(".html"):
+        return send_from_directory(directory, filename)
+    joined = safe_join(str(directory), filename)
+    if not joined:
+        abort(404)
+    target = Path(joined).resolve()
+    base_resolved = directory.resolve()
+    try:
+        target.relative_to(base_resolved)
+    except ValueError:
+        abort(404)
+    if not target.is_file():
+        abort(404)
+    nonce = _get_csp_nonce()
+    rendered = _inject_csp_nonce(target.read_text(encoding="utf-8"), nonce)
+    return Response(rendered, status=200, mimetype="text/html; charset=utf-8")
+
 
 def create_app(config_overrides: dict | None = None) -> Flask:
     app=Flask(
@@ -54,14 +125,15 @@ def create_app(config_overrides: dict | None = None) -> Flask:
         use_db=True,
     )
 
-    ai_logger=logging.getLogger("backend.gemini_manager")
-    if not app.config.get("TESTING"):
-        ai_logger.setLevel(logging.INFO)
-        if not ai_logger.handlers:
-            ai_handler=logging.StreamHandler()
-            ai_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-            ai_logger.addHandler(ai_handler)
-        ai_logger.propagate=False
+    for logger_name in ("backend.bansos_client", "backend.gemini_manager"):
+        ai_logger = logging.getLogger(logger_name)
+        if not app.config.get("TESTING"):
+            ai_logger.setLevel(logging.INFO)
+            if not ai_logger.handlers:
+                ai_handler = logging.StreamHandler()
+                ai_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+                ai_logger.addHandler(ai_handler)
+            ai_logger.propagate = False
 
     app.register_blueprint(api)
     app.logger.setLevel(logging.INFO)
@@ -111,6 +183,16 @@ def create_app(config_overrides: dict | None = None) -> Flask:
                 response.headers["Access-Control-Allow-Headers"]="Content-Type, X-CSRF-Token"
                 response.headers["Access-Control-Allow-Methods"]="GET, POST, PUT, PATCH, DELETE, OPTIONS"
                 response.headers["Vary"]="Origin"
+        if request.path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
+            response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        elif "text/html" in (response.mimetype or ""):
+            csp_header = (
+                "Content-Security-Policy-Report-Only"
+                if bool(app.config.get("CSP_REPORT_ONLY", False))
+                else "Content-Security-Policy"
+            )
+            response.headers.setdefault(csp_header, _build_html_csp(_get_csp_nonce()))
         response.headers.setdefault("X-Content-Type-Options","nosniff")
         response.headers.setdefault("X-Frame-Options","SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy","strict-origin-when-cross-origin")
@@ -139,7 +221,7 @@ def create_app(config_overrides: dict | None = None) -> Flask:
     @app.get("/")
     @app.get("/index.html")
     def serve_index():
-        return send_from_directory(BASE_DIR,"index.html")
+        return _serve_html_with_nonce(BASE_DIR, "index.html")
 
     @app.get("/static/uploads/recipes/<path:filename>")
     def serve_recipe_uploads(filename: str):
@@ -153,7 +235,7 @@ def create_app(config_overrides: dict | None = None) -> Flask:
 
     @app.get("/pages/<path:filename>")
     def serve_pages(filename: str):
-        return send_from_directory(BASE_DIR / "pages",filename)
+        return _serve_html_with_nonce(BASE_DIR / "pages", filename)
 
     @app.get("/static/<path:filename>")
     def static_alias(filename: str):
@@ -184,11 +266,11 @@ CORE_TABLES = (
 )
 
 
-def bootstrap_runtime(*, warm_ollama: bool = True, run_schema_upgrade: bool = True) -> dict[str, Any]:
-    """Verify MySQL connectivity/core tables, upgrade schema if needed, and start Ollama."""
+def bootstrap_runtime(*, run_schema_upgrade: bool = True) -> dict[str, Any]:
+    """Verify MySQL connectivity/core tables, upgrade schema if needed, and report AI readiness."""
+    from backend.bansos_client import get_bansos_runtime_status
     from backend.database.schema_upgrade import ensure_runtime_schema
     from backend.gemini_manager import discover_available_gemini_models, get_gemini_runtime_status
-    from backend.ollama_manager import OllamaServiceManager
 
     Config.validate()
     check_database()
@@ -208,8 +290,6 @@ def bootstrap_runtime(*, warm_ollama: bool = True, run_schema_upgrade: bool = Tr
             app.logger.warning("Runtime schema upgrade check skipped/failed (%s)", type(exc).__name__)
             schema_result = {"ok": False, "error": type(exc).__name__}
 
-    ollama_status = OllamaServiceManager.ensure_started(background_warm=warm_ollama)
-
     if Config.GEMINI_API_KEY:
         def _prewarm_gemini_discovery() -> None:
             try:
@@ -226,22 +306,22 @@ def bootstrap_runtime(*, warm_ollama: bool = True, run_schema_upgrade: bool = Tr
     return {
         "mysql": {"ok": True, "missing_tables": missing_tables},
         "schema": schema_result,
-        "ollama": ollama_status,
+        "bansos": get_bansos_runtime_status(),
         "gemini": get_gemini_runtime_status(),
     }
 
 
-def run_server(*, host: str = "0.0.0.0", port: int | None = None, debug: bool = False, warm_ollama: bool = True) -> None:
+def run_server(*, host: str = "0.0.0.0", port: int | None = None, debug: bool = False) -> None:
     """Start CookMate server with reloader-safe bootstrap."""
     target_port = int(port or Config.PORT)
     should_bootstrap = (not debug) or (os.environ.get("WERKZEUG_RUN_MAIN") == "true")
     if should_bootstrap:
         try:
-            status = bootstrap_runtime(warm_ollama=warm_ollama, run_schema_upgrade=True)
+            status = bootstrap_runtime(run_schema_upgrade=True)
             app.logger.info(
-                "CookMate runtime ready (mysql=ok, ollama_running=%s, model=%s, gemini_configured=%s)",
-                status["ollama"].get("running"),
-                status["ollama"].get("model"),
+                "CookMate runtime ready (mysql=ok, bansos_configured=%s, bansos_model=%s, gemini_configured=%s)",
+                status["bansos"].get("configured"),
+                status["bansos"].get("model"),
                 status["gemini"].get("configured"),
             )
         except Exception as exc:

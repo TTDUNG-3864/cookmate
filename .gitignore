@@ -1,17 +1,35 @@
+# Environment variables
 .env
 .env.*
 !.env.example
 
-__pycache__/
-*.py[cod]
-*.pyc
-*.pyo
+backups/
+database/*.db
+
+# Python virtual environments
 .venv/
 venv/
-backups/
+env/
 
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Test cache
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs
 *.log
 logs/
-.DS_Store
 
-database/*.db
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -71,11 +71,12 @@
   </main>
 
   <!-- Delete Confirmation Modal -->
-  <div class="modal-overlay" id="deleteModal" style="display: none;">
-    <div class="modal">
+  <div class="modal" id="deleteModal" role="dialog" aria-modal="true" aria-labelledby="deleteModalTitle" aria-hidden="true">
+    <div class="modal-backdrop"></div>
+    <div class="modal-dialog modal-small">
       <div class="modal-header">
-        <h3 class="modal-title"><i class="fas fa-exclamation-triangle text-danger"></i> Xác nhận xóa công thức</h3>
-        <button class="modal-close" id="deleteModalClose" aria-label="Đóng">
+        <h3 class="modal-title" id="deleteModalTitle"><i class="fas fa-exclamation-triangle text-danger"></i> Xác nhận xóa công thức</h3>
+        <button type="button" class="modal-close" id="deleteModalClose" aria-label="Đóng">
           <i class="fas fa-times"></i>
         </button>
       </div>
@@ -84,8 +85,8 @@
         <p class="text-secondary text-sm mt-2">Hành động này không thể hoàn tác sau khi xác nhận.</p>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-outline" id="deleteCancelBtn">Hủy bỏ</button>
-        <button class="btn btn-danger" id="deleteConfirmBtn">
+        <button type="button" class="btn btn-outline" id="deleteCancelBtn">Hủy bỏ</button>
+        <button type="button" class="btn btn-danger" id="deleteConfirmBtn">
           <i class="fas fa-trash"></i> Xóa công thức
         </button>
       </div>
@@ -108,6 +109,7 @@
   <script>
     var currentTab = 'all';
     var deleteTargetId = null;
+    var myRecipesById = {};
     var userNotifications = [];
 
     document.addEventListener('DOMContentLoaded', function() {
@@ -127,6 +129,16 @@
 
       setupTabs();
       setupDeleteModal();
+      var alertsBox = document.getElementById('clarificationAlertsContainer');
+      if (alertsBox && !alertsBox.dataset.bound) {
+        alertsBox.dataset.bound = '1';
+        alertsBox.addEventListener('click', function(ev) {
+          var markBtn = ev.target && ev.target.closest ? ev.target.closest('[data-mark-notif-id]') : null;
+          if (markBtn) {
+            markClarificationRead(markBtn.getAttribute('data-mark-notif-id'));
+          }
+        });
+      }
       renderMyRecipes();
       loadClarificationNotifications();
     });
@@ -189,7 +201,7 @@
                 '</div>' +
                 '<div class="clarification-alert-item__actions">' +
                   editLink +
-                  (n.id ? '<button type="button" class="btn btn-sm btn-ghost" onclick="markClarificationRead(\'' + escapeHtml(String(n.id)) + '\')"><i class="fa-solid fa-check"></i> Đã xem</button>' : '') +
+                  (n.id ? '<button type="button" class="btn btn-sm btn-ghost" data-mark-notif-id="' + escapeHtml(String(n.id)) + '"><i class="fa-solid fa-check"></i> Đã xem</button>' : '') +
                 '</div>' +
               '</div>';
             }).join('') +
@@ -246,7 +258,11 @@
       // Use raw list to include pending and rejected
       var allRecipes = CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true);
       var myAll = allRecipes.filter(function(r) {
-        return String(r.authorId) === String(currentUser.id);
+        return r && String(r.authorId) === String(currentUser.id);
+      });
+      myRecipesById = {};
+      myAll.forEach(function(r) {
+        if (r && r.id != null) myRecipesById[String(r.id)] = r;
       });
 
       // Calculate counts
@@ -317,7 +333,7 @@
           actionBtnsHtml =
             '<a href="../recipe-detail.html?id=' + recipe.id + '" class="btn btn-sm btn-ghost" title="Xem trước" target="_blank"><i class="fa-solid fa-eye"></i></a>' +
             '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm ' + (clarificationMsg ? 'btn-primary' : 'btn-secondary') + ' flex-1"><i class="fa-solid fa-pen-to-square"></i> ' + (clarificationMsg ? 'Chỉnh sửa &amp; Gửi lại' : 'Sửa') + '</a>' +
-            '<button class="btn btn-sm btn-danger flex-1" onclick="confirmDelete(\'' + recipe.id + '\', \'' + escapeHtml(recipeTitle).replace(/'/g, "\\'") + '\')"><i class="fa-solid fa-trash"></i> Xóa</button>';
+            '<button type="button" class="btn btn-sm btn-danger flex-1" data-delete-id="' + escapeHtml(String(recipe.id)) + '"><i class="fa-solid fa-trash"></i> Xóa</button>';
         } else if (status === 'rejected') {
           statusBadgeHtml = '<span class="badge badge-rejected text-xs" style="position: absolute; top: 12px; right: 12px;"><i class="fa-solid fa-circle-xmark"></i> Bị từ chối</span>';
           extraBoxHtml =
@@ -326,14 +342,14 @@
               '<p>' + escapeHtml(recipe.rejectionReason || 'Công thức chưa đáp ứng tiêu chuẩn định lượng hoặc hình ảnh của CookMate.') + '</p>' +
             '</div>';
           actionBtnsHtml =
-            '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm btn-primary flex-1"><i class="fa-solid fa-rotate-right"></i> Chỉnh sửa &amp; Gửi lại</a>' +
-            '<button class="btn btn-sm btn-danger" onclick="confirmDelete(\'' + recipe.id + '\', \'' + escapeHtml(recipeTitle).replace(/'/g, "\\'") + '\')"><i class="fa-solid fa-trash"></i></button>';
+            '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm btn-primary flex-1"><i class="fa-solid fa-rotate-right"></i> Sửa &amp; Gửi lại</a>' +
+            '<button type="button" class="btn btn-sm btn-danger" data-delete-id="' + escapeHtml(String(recipe.id)) + '" title="Xóa công thức"><i class="fa-solid fa-trash"></i></button>';
         } else {
           statusBadgeHtml = '<span class="badge badge-approved text-xs" style="position: absolute; top: 12px; right: 12px;"><i class="fa-solid fa-circle-check"></i> Đã duyệt</span>';
           actionBtnsHtml =
             '<a href="../recipe-detail.html?id=' + recipe.id + '" class="btn btn-sm btn-ghost" title="Xem trang món ăn"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>' +
             '<a href="recipe-form.html?id=' + recipe.id + '" class="btn btn-sm ' + (clarificationMsg ? 'btn-primary' : 'btn-secondary') + ' flex-1"><i class="fa-solid fa-pen-to-square"></i> ' + (clarificationMsg ? 'Chỉnh sửa &amp; Gửi lại' : 'Sửa') + '</a>' +
-            '<button class="btn btn-sm btn-danger flex-1" onclick="confirmDelete(\'' + recipe.id + '\', \'' + escapeHtml(recipeTitle).replace(/'/g, "\\'") + '\')"><i class="fa-solid fa-trash"></i> Xóa</button>';
+            '<button type="button" class="btn btn-sm btn-danger flex-1" data-delete-id="' + escapeHtml(String(recipe.id)) + '"><i class="fa-solid fa-trash"></i> Xóa</button>';
         }
 
         if (clarificationMsg) {
@@ -350,7 +366,7 @@
             '<div>' +
               '<div class="recipe-card__image" style="position: relative;">' +
                 '<a href="../recipe-detail.html?id=' + recipe.id + '">' +
-                  '<img src="' + imgSrc + '" alt="' + escapeHtml(recipeTitle) + '" loading="lazy" onerror="handleImageError(this)">' +
+                  '<img src="' + imgSrc + '" alt="' + escapeHtml(recipeTitle) + '" loading="lazy" data-img-fallback="">' +
                 '</a>' +
                 '<span class="badge badge-primary text-xs" style="position: absolute; top: 12px; left: 12px;">' + escapeHtml(difficulty) + '</span>' +
                 statusBadgeHtml +
@@ -380,35 +396,79 @@
 
     function confirmDelete(recipeId, recipeName) {
       deleteTargetId = recipeId;
-      document.getElementById('deleteRecipeName').textContent = recipeName;
-      document.getElementById('deleteModal').style.display = 'flex';
+      var nameEl = document.getElementById('deleteRecipeName');
+      if (nameEl) nameEl.textContent = recipeName || '';
+      var modal = document.getElementById('deleteModal');
+      if (modal) {
+        modal.style.display = '';
+        modal.classList.add('active', 'modal-show');
+        modal.setAttribute('aria-hidden', 'false');
+      }
     }
 
     function closeDeleteModal() {
       deleteTargetId = null;
-      document.getElementById('deleteModal').style.display = 'none';
+      var modal = document.getElementById('deleteModal');
+      if (modal) {
+        modal.classList.remove('active', 'modal-show');
+        modal.setAttribute('aria-hidden', 'true');
+      }
     }
 
     function setupDeleteModal() {
-      document.getElementById('deleteModalClose').addEventListener('click', closeDeleteModal);
-      document.getElementById('deleteCancelBtn').addEventListener('click', closeDeleteModal);
+      var listEl = document.getElementById('myRecipesList');
+      if (listEl) {
+        listEl.addEventListener('click', function(e) {
+          var delBtn = e.target.closest('[data-delete-id]');
+          if (!delBtn) return;
+          e.preventDefault();
+          var rid = delBtn.getAttribute('data-delete-id');
+          var rec = myRecipesById[String(rid)];
+          var title = rec ? (rec.title || rec.name || 'Công thức này') : 'Công thức này';
+          confirmDelete(rid, title);
+        });
+      }
 
-      document.getElementById('deleteModal').addEventListener('click', function(e) {
-        if (e.target === this) closeDeleteModal();
-      });
+      var modal = document.getElementById('deleteModal');
+      var closeBtn = document.getElementById('deleteModalClose');
+      var cancelBtn = document.getElementById('deleteCancelBtn');
+      var confirmBtn = document.getElementById('deleteConfirmBtn');
 
-      document.getElementById('deleteConfirmBtn').addEventListener('click', function() {
-        if (!deleteTargetId) return;
-        var button=this;
-        button.disabled=true;
-        CookMateStorage.deleteRecipe(deleteTargetId).then(function(){
+      if (closeBtn) closeBtn.addEventListener('click', closeDeleteModal);
+      if (cancelBtn) cancelBtn.addEventListener('click', closeDeleteModal);
+
+      if (modal) {
+        modal.addEventListener('click', function(e) {
+          if (e.target === modal || (e.target && e.target.classList && e.target.classList.contains('modal-backdrop'))) {
+            closeDeleteModal();
+          }
+        });
+      }
+
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape' && modal && (modal.classList.contains('active') || modal.classList.contains('modal-show'))) {
           closeDeleteModal();
-          renderMyRecipes();
-          if (typeof CookMateUI !== 'undefined') CookMateUI.showToast('Đã xóa công thức thành công!', 'success');
-        }).catch(function(error){
-          if (typeof CookMateUI !== 'undefined') CookMateUI.showToast(error.message||'Không thể xóa công thức.','error');
-        }).finally(function(){button.disabled=false;});
+        }
       });
+
+      if (confirmBtn) {
+        confirmBtn.addEventListener('click', function() {
+          if (!deleteTargetId) return;
+          var button = this;
+          button.disabled = true;
+          button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Đang xóa...';
+          CookMateStorage.deleteRecipe(deleteTargetId).then(function() {
+            closeDeleteModal();
+            renderMyRecipes();
+            if (typeof CookMateUI !== 'undefined') CookMateUI.showToast('Đã xóa công thức thành công!', 'success');
+          }).catch(function(error) {
+            if (typeof CookMateUI !== 'undefined') CookMateUI.showToast((error && error.message) || 'Không thể xóa công thức.', 'error');
+          }).finally(function() {
+            button.disabled = false;
+            button.innerHTML = '<i class="fas fa-trash"></i> Xóa công thức';
+          });
+        });
+      }
     }
   </script>
 </body>

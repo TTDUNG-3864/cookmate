@@ -1,0 +1,1610 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Quản lý Bản dịch Tiếng Anh | CookMate Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="../../assets/css/variables.css">
+  <link rel="stylesheet" href="../../assets/css/reset.css">
+  <link rel="stylesheet" href="../../assets/css/base.css">
+  <link rel="stylesheet" href="../../assets/css/layout.css">
+  <link rel="stylesheet" href="../../assets/css/components.css">
+  <link rel="stylesheet" href="../../assets/css/pages.css">
+  <link rel="stylesheet" href="../../assets/css/admin.css">
+  <link rel="stylesheet" href="../../assets/css/responsive.css">
+  <script src="../../assets/js/admin-guard.js"></script>
+  <script>
+    (function() {
+      var isClosed = sessionStorage.getItem('cookmate_sidebar_closed') === 'true' ||
+                     sessionStorage.getItem('cookmate_sidebar_collapsed') === 'true';
+      if (isClosed && window.innerWidth >= 1024) {
+        document.documentElement.classList.add('sidebar-is-closed');
+      }
+    })();
+  </script>
+  <style>
+    .trans-stats-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-4);
+      margin-bottom: var(--space-6);
+    }
+    @media (min-width: 768px) {
+      .trans-stats-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+    @media (min-width: 1280px) {
+      .trans-stats-grid {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+      }
+    }
+    .trans-stat-card {
+      padding: var(--space-4);
+      gap: var(--space-3);
+      align-items: center;
+      cursor: pointer;
+    }
+    .trans-stat-card .stat-card__icon {
+      width: 40px;
+      height: 40px;
+      font-size: var(--text-base);
+    }
+    .trans-stat-card .stat-card__value {
+      display: block;
+      font-size: var(--text-xl);
+      font-weight: var(--font-extrabold);
+      color: var(--text);
+      line-height: 1.2;
+    }
+    .trans-stat-card .stat-card__label {
+      display: block;
+      font-size: var(--text-xs);
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+    .trans-stat-card--active {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.16);
+    }
+    .trans-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      padding: var(--space-4) var(--space-5);
+      border-bottom: 1px solid var(--border-light);
+      background-color: #FAFAFA;
+    }
+    .trans-toolbar__row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: var(--space-3);
+    }
+    .trans-toolbar__field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 140px;
+    }
+    .trans-toolbar__field--search {
+      flex: 1 1 240px;
+      min-width: 220px;
+    }
+    .trans-toolbar__label {
+      font-size: 11px;
+      font-weight: var(--font-semibold);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+    }
+    .trans-alert {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+      padding: var(--space-3) var(--space-4);
+      margin-bottom: var(--space-5);
+      border-radius: var(--radius-md);
+      background-color: #FEF2F2;
+      border: 1px solid #FECACA;
+      color: #B91C1C;
+      font-size: var(--text-sm);
+    }
+    .trans-alert.is-visible {
+      display: flex;
+    }
+    .trans-actions-wrap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .trans-pick-list {
+      max-height: 160px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-top: 6px;
+      background-color: var(--bg-white);
+      display: none;
+    }
+    .trans-pick-list.is-open {
+      display: block;
+    }
+    .trans-pick-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 8px 12px;
+      text-align: left;
+      border: none;
+      border-bottom: 1px solid var(--border-light);
+      background: transparent;
+      cursor: pointer;
+      font-size: var(--text-xs);
+      color: var(--text);
+    }
+    .trans-pick-item:last-child {
+      border-bottom: none;
+    }
+    .trans-pick-item:hover {
+      background-color: rgba(var(--primary-rgb), 0.06);
+      color: var(--primary);
+    }
+    .trans-sub-note {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+    .trans-err-note {
+      font-size: 11px;
+      color: var(--error);
+      margin-top: 3px;
+    }
+    .admin-content .tabs[aria-label="Loại bản dịch"] {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 6px;
+      border: 1px solid var(--border, #E7E5E4);
+      border-radius: 14px;
+      background-color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(41, 37, 36, 0.05);
+      margin-bottom: var(--space-5);
+      max-width: 100%;
+    }
+    .admin-content .tabs[aria-label="Loại bản dịch"] .tab-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 18px;
+      margin-bottom: 0;
+      border-radius: 10px;
+      border: 1px solid #E7E5E4;
+      background-color: #FAFAF9;
+      color: #44403C;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 150ms ease;
+    }
+    .admin-content .tabs[aria-label="Loại bản dịch"] .tab-item:hover:not(.active) {
+      background-color: #FFF7ED;
+      border-color: #FDBA74;
+      color: var(--primary, #E85D2A);
+    }
+    .admin-content .tabs[aria-label="Loại bản dịch"] .tab-item.active {
+      background: linear-gradient(135deg, #E85D2A, #D94E1F);
+      border-color: #D94E1F;
+      color: #FFFFFF;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(232, 93, 42, 0.28);
+    }
+    .admin-content .tabs[aria-label="Loại bản dịch"] .tab-item .tab-item__count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 28px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background-color: #E7E5E4;
+      color: #292524;
+      font-size: 0.78rem;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+    .admin-content .tabs[aria-label="Loại bản dịch"] .tab-item:hover:not(.active) .tab-item__count {
+      background-color: #FED7AA;
+      color: #9A3412;
+    }
+    .admin-content .tabs[aria-label="Loại bản dịch"] .tab-item.active .tab-item__count {
+      background-color: rgba(255, 255, 255, 0.24);
+      color: #FFFFFF;
+    }
+  </style>
+</head>
+<body data-admin-page="translations">
+
+  <div class="admin-layout">
+
+    <!-- Sidebar -->
+    <aside class="admin-sidebar" id="adminSidebar">
+      <div class="admin-sidebar__header">
+        <a href="index.html" class="admin-sidebar__logo">
+          <i class="fa-solid fa-utensils"></i>
+          <span>CookMate</span>
+        </a>
+        <span class="admin-sidebar__badge">Admin</span>
+        <button class="admin-sidebar-toggle-btn" id="sidebarToggleBtn" aria-label="Đóng menu sidebar" title="Đóng menu sidebar">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <nav class="admin-sidebar__nav">
+        <div class="admin-sidebar__top-action">
+          <a href="../../index.html" class="admin-sidebar__link admin-sidebar__link--website" id="btnViewWebsite" data-tooltip="Xem website CookMate" title="Xem website CookMate">
+            <i class="fa-solid fa-globe"></i>
+            <span>Xem website CookMate</span>
+          </a>
+        </div>
+        <div class="admin-sidebar__divider"></div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Hệ thống</div>
+          <a href="index.html" class="admin-sidebar__link" data-tooltip="Tổng quan" title="Tổng quan">
+            <i class="fa-solid fa-chart-pie"></i>
+            <span>Tổng quan</span>
+          </a>
+          <a href="statistics.html" class="admin-sidebar__link" data-tooltip="Thống kê & Báo cáo" title="Thống kê & Báo cáo">
+            <i class="fa-solid fa-chart-line"></i>
+            <span>Thống kê & Báo cáo</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Kiểm duyệt & Biên tập</div>
+          <a href="approve-recipes.html" class="admin-sidebar__link" data-tooltip="Duyệt công thức" title="Duyệt công thức">
+            <i class="fa-solid fa-clipboard-check"></i>
+            <span>Duyệt công thức</span>
+            <span class="badge badge-warning text-xs ml-auto" id="sidebarPendingBadge" style="display:none">0</span>
+          </a>
+          <a href="recipe-form.html" class="admin-sidebar__link" data-tooltip="Thêm công thức" title="Thêm công thức">
+            <i class="fa-solid fa-circle-plus"></i>
+            <span>Thêm công thức</span>
+          </a>
+          <a href="recipes.html" class="admin-sidebar__link" data-tooltip="Quản lý Công thức" title="Quản lý Công thức">
+            <i class="fa-solid fa-book-open"></i>
+            <span>Quản lý Công thức</span>
+          </a>
+          <a href="categories.html" class="admin-sidebar__link" data-tooltip="Quản lý Danh mục" title="Quản lý Danh mục">
+            <i class="fa-solid fa-layer-group"></i>
+            <span>Quản lý Danh mục</span>
+          </a>
+          <a href="ingredients.html" class="admin-sidebar__link" data-tooltip="Quản lý Nguyên liệu" title="Quản lý Nguyên liệu">
+            <i class="fa-solid fa-carrot"></i>
+            <span>Quản lý Nguyên liệu</span>
+          </a>
+          <a href="translations.html" class="admin-sidebar__link active" data-tooltip="Quản lý bản dịch" title="Quản lý bản dịch">
+            <i class="fa-solid fa-language"></i>
+            <span>Quản lý bản dịch</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Người dùng & Tương tác</div>
+          <a href="accounts.html" class="admin-sidebar__link" data-tooltip="Quản lý Tài khoản" title="Quản lý Tài khoản">
+            <i class="fa-solid fa-users"></i>
+            <span>Quản lý Tài khoản</span>
+          </a>
+          <a href="comments.html" class="admin-sidebar__link" data-tooltip="Quản lý Bình luận" title="Quản lý Bình luận">
+            <i class="fa-solid fa-comments"></i>
+            <span>Quản lý Bình luận</span>
+          </a>
+        </div>
+
+        <div class="admin-sidebar__section">
+          <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" data-action="logout" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </nav>
+
+      <div class="admin-sidebar__footer">
+        <div class="admin-sidebar__user">
+          <div class="user-avatar" id="adminUserAvatar">A</div>
+          <div>
+            <div class="admin-sidebar__user-name" id="adminUserName">Admin</div>
+            <div class="admin-sidebar__user-role">Quản trị viên</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <div class="admin-sidebar__backdrop" id="sidebarBackdrop"></div>
+
+    <!-- Main Content -->
+    <main class="admin-main">
+      <header class="admin-header">
+        <h1 class="admin-header__title">
+          <span class="title-full">Quản lý Bản dịch Tiếng Anh</span>
+          <span class="title-compact">Quản lý bản dịch</span>
+        </h1>
+        <div class="admin-header__actions">
+          <button type="button" class="btn btn-primary btn-sm btn-admin-post" id="btnHeaderAddTrans">
+            <i class="fa-solid fa-plus"></i>
+            <span class="btn-text-full">Thêm bản dịch thủ công</span>
+            <span class="btn-text-mobile">Thêm mới</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="logout" title="Đăng xuất" aria-label="Đăng xuất">
+            <i class="fa-solid fa-right-from-bracket"></i>
+          </button>
+        </div>
+      </header>
+
+      <div class="admin-content">
+
+        <div class="mb-5 flex items-center justify-between flex-wrap gap-3">
+          <div>
+            <h2 class="admin-content__title">Dữ liệu bản dịch song ngữ Việt – Anh</h2>
+            <p class="admin-content__subtitle" style="margin-bottom: 0;">
+              Kiểm duyệt, chỉnh sửa và quản lý bản dịch tiếng Anh cho Công thức &amp; Nguyên liệu. Chỉ bản dịch <strong>Đã duyệt</strong> mới tham gia tìm kiếm tiếng Anh.
+            </p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btnRefreshTrans">
+            <i class="fa-solid fa-rotate"></i> Làm mới dữ liệu
+          </button>
+        </div>
+
+        <!-- Inline Error Alert -->
+        <div id="transApiErrorAlert" class="trans-alert" role="alert">
+          <div class="flex items-center gap-2">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            <span id="transApiErrorText">Không thể tải dữ liệu bản dịch.</span>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnDismissTransAlert" aria-label="Đóng cảnh báo">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <!-- 2 Tabs -->
+        <div class="tabs mb-5" role="tablist" aria-label="Loại bản dịch">
+          <button type="button" class="tab-item active" role="tab" aria-selected="true" data-trans-tab="recipe" id="tabBtnRecipe">
+            <i class="fa-solid fa-utensils"></i>
+            <span>Bản dịch công thức</span>
+            <span class="tab-item__count" id="tabCountRecipe">0</span>
+          </button>
+          <button type="button" class="tab-item" role="tab" aria-selected="false" data-trans-tab="ingredient" id="tabBtnIngredient">
+            <i class="fa-solid fa-carrot"></i>
+            <span>Bản dịch nguyên liệu</span>
+            <span class="tab-item__count" id="tabCountIngredient">0</span>
+          </button>
+        </div>
+
+        <!-- Live Stats Cards -->
+        <div class="trans-stats-grid" id="transStatsGrid">
+          <div class="stat-card trans-stat-card" data-stat-status="all" title="Xem tất cả">
+            <div class="stat-card__icon stat-card__icon--primary"><i class="fa-solid fa-language"></i></div>
+            <div class="stat-card__info">
+              <span class="stat-card__value" id="statTransTotal">0</span>
+              <span class="stat-card__label">Tổng bản dịch</span>
+            </div>
+          </div>
+          <div class="stat-card trans-stat-card" data-stat-status="Approved" title="Lọc bản dịch Đã duyệt">
+            <div class="stat-card__icon stat-card__icon--success"><i class="fa-solid fa-circle-check"></i></div>
+            <div class="stat-card__info">
+              <span class="stat-card__value text-success" id="statTransApproved">0</span>
+              <span class="stat-card__label">Đã duyệt</span>
+            </div>
+          </div>
+          <div class="stat-card trans-stat-card" data-stat-status="Pending" title="Lọc bản dịch Chờ duyệt">
+            <div class="stat-card__icon stat-card__icon--warning"><i class="fa-solid fa-hourglass-half"></i></div>
+            <div class="stat-card__info">
+              <span class="stat-card__value text-warning" id="statTransPending">0</span>
+              <span class="stat-card__label">Chờ duyệt</span>
+            </div>
+          </div>
+          <div class="stat-card trans-stat-card" data-stat-status="Rejected" title="Lọc bản dịch Từ chối">
+            <div class="stat-card__icon" style="background-color: var(--error-light); color: var(--error);"><i class="fa-solid fa-ban"></i></div>
+            <div class="stat-card__info">
+              <span class="stat-card__value text-danger" id="statTransRejected">0</span>
+              <span class="stat-card__label">Từ chối</span>
+            </div>
+          </div>
+          <div class="stat-card trans-stat-card" data-stat-status="Inactive" title="Lọc bản dịch Vô hiệu hóa">
+            <div class="stat-card__icon" style="background-color: #F1F5F9; color: #475569;"><i class="fa-solid fa-eye-slash"></i></div>
+            <div class="stat-card__info">
+              <span class="stat-card__value" id="statTransInactive">0</span>
+              <span class="stat-card__label">Vô hiệu hóa</span>
+            </div>
+          </div>
+          <div class="stat-card trans-stat-card" data-stat-status="missing" title="Số bản ghi gốc chưa có bản dịch">
+            <div class="stat-card__icon stat-card__icon--info"><i class="fa-solid fa-circle-question"></i></div>
+            <div class="stat-card__info">
+              <span class="stat-card__value" id="statTransMissing">0</span>
+              <span class="stat-card__label">Chưa có bản dịch</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Table Card -->
+        <div class="admin-card">
+          <div class="trans-toolbar">
+            <div class="trans-toolbar__row">
+              <div class="trans-toolbar__field trans-toolbar__field--search">
+                <label class="trans-toolbar__label" for="transSearchInput">Tìm kiếm</label>
+                <div class="input-group__icon">
+                  <i class="fa-solid fa-magnifying-glass"></i>
+                  <input type="text" id="transSearchInput" class="form-input" placeholder="Tìm theo tên Việt, tên Anh hoặc ID gốc...">
+                </div>
+              </div>
+
+              <div class="trans-toolbar__field">
+                <label class="trans-toolbar__label" for="transStatusFilter">Trạng thái</label>
+                <select id="transStatusFilter" class="form-select">
+                  <option value="all">Tất cả trạng thái</option>
+                  <option value="Pending">Chờ duyệt</option>
+                  <option value="Approved">Đã duyệt</option>
+                  <option value="Rejected">Từ chối</option>
+                  <option value="Inactive">Vô hiệu hóa</option>
+                </select>
+              </div>
+
+              <div class="trans-toolbar__field">
+                <label class="trans-toolbar__label" for="transSourceFilter">Nguồn dịch</label>
+                <select id="transSourceFilter" class="form-select">
+                  <option value="all">Tất cả nguồn</option>
+                  <option value="bansos">AI chính</option>
+                  <option value="gemini">Gemini AI</option>
+                  <option value="manual">Thủ công</option>
+                  <option value="failed">Lỗi AI</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="trans-toolbar__row" style="justify-content: space-between;">
+              <div class="flex flex-wrap items-end gap-3">
+                <div class="trans-toolbar__field">
+                  <label class="trans-toolbar__label" for="transDateField">Lọc theo ngày</label>
+                  <select id="transDateField" class="form-select">
+                    <option value="created_at">Ngày tạo</option>
+                    <option value="reviewed_at">Ngày duyệt</option>
+                  </select>
+                </div>
+                <div class="trans-toolbar__field">
+                  <label class="trans-toolbar__label" for="transDateFrom">Từ ngày</label>
+                  <input type="date" id="transDateFrom" class="form-input">
+                </div>
+                <div class="trans-toolbar__field">
+                  <label class="trans-toolbar__label" for="transDateTo">Đến ngày</label>
+                  <input type="date" id="transDateTo" class="form-input">
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnResetFilters" style="height: 40px;">
+                  <i class="fa-solid fa-filter-circle-xmark"></i> Đặt lại bộ lọc
+                </button>
+              </div>
+
+              <div class="flex items-center gap-2">
+                <button type="button" class="btn btn-primary btn-sm" id="btnToolbarAddTrans" style="height: 40px;">
+                  <i class="fa-solid fa-plus"></i> Thêm bản dịch thủ công
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="admin-card__body admin-card__body--flush">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>STT</th>
+                    <th>ID gốc</th>
+                    <th>Tên tiếng Việt</th>
+                    <th>Tên tiếng Anh</th>
+                    <th>Trạng thái</th>
+                    <th>Nguồn dịch</th>
+                    <th>Ngày tạo</th>
+                    <th>Người duyệt</th>
+                    <th class="text-right">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody id="translationsTableBody">
+                  <tr>
+                    <td colspan="9" class="text-center py-8">
+                      <span class="spinner"></span>
+                      <div class="text-xs text-secondary mt-2">Đang tải danh sách bản dịch...</div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="admin-card__footer flex-wrap gap-3">
+            <div class="text-xs text-secondary" id="transResultSummary">Hiển thị 0 / 0 bản dịch</div>
+            <div id="transPagination"></div>
+          </div>
+        </div>
+
+      </div>
+    </main>
+
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="../../assets/js/utils.js"></script>
+  <script src="../../assets/js/data/categories.js"></script>
+  <script src="../../assets/js/data/ingredients.js"></script>
+  <script src="../../assets/js/data/users.js"></script>
+  <script src="../../assets/js/data/recipes.js"></script>
+  <script src="../../assets/js/storage.js"></script>
+  <script src="../../assets/js/components.js"></script>
+  <script src="../../assets/js/navigation.js"></script>
+  <script src="../../assets/js/app.js"></script>
+  <script src="../../assets/js/admin-shell.js"></script>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var pageState = {
+        activeType: 'recipe',
+        q: '',
+        status: 'all',
+        source: 'all',
+        dateField: 'created_at',
+        dateFrom: '',
+        dateTo: '',
+        page: 1,
+        limit: 20,
+        total: 0,
+        totalPages: 1,
+        items: [],
+        stats: {
+          recipe: { total: 0, pending: 0, approved: 0, rejected: 0, inactive: 0, missing: 0 },
+          ingredient: { total: 0, pending: 0, approved: 0, rejected: 0, inactive: 0, missing: 0 }
+        },
+        loading: false,
+        searchTimer: null
+      };
+
+      function safeText(v) {
+        return typeof escapeHtml === 'function'
+          ? escapeHtml(String(v == null ? '' : v))
+          : String(v == null ? '' : v)
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
+      }
+
+      function showToast(msg, type) {
+        if (typeof CookMateUI !== 'undefined' && typeof CookMateUI.showToast === 'function') {
+          CookMateUI.showToast(msg, type || 'info');
+        }
+      }
+
+      function showErrorAlert(msg) {
+        var box = document.getElementById('transApiErrorAlert');
+        var txt = document.getElementById('transApiErrorText');
+        if (txt) txt.textContent = msg || 'Có lỗi xảy ra khi kết nối máy chủ.';
+        if (box) box.classList.add('is-visible');
+      }
+
+      function hideErrorAlert() {
+        var box = document.getElementById('transApiErrorAlert');
+        if (box) box.classList.remove('is-visible');
+      }
+
+      function checkAuth() {
+        if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
+          window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/translations.html');
+          return false;
+        }
+        var user = CookMateStorage.getCurrentUser();
+        if (!user || user.role !== 'admin') {
+          window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/translations.html');
+          return false;
+        }
+        var nameEl = document.getElementById('adminUserName');
+        var avatarEl = document.getElementById('adminUserAvatar');
+        if (nameEl) nameEl.textContent = user.name || 'Admin';
+        if (avatarEl) avatarEl.textContent = String(user.name || 'A').charAt(0).toUpperCase();
+        return true;
+      }
+
+      window.checkAdminAuth = checkAuth;
+
+      function updatePendingBadge() {
+        var sideBadge = document.getElementById('sidebarPendingBadge');
+        if (sideBadge && typeof CookMateStorage !== 'undefined' && CookMateStorage.getPendingRecipes) {
+          var count = CookMateStorage.getPendingRecipes().length;
+          sideBadge.textContent = count;
+          sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+        }
+      }
+
+      function normalizeItem(raw) {
+        var obj = raw || {};
+        var sourceId = obj.source_id != null
+          ? obj.source_id
+          : (obj.recipe_id != null ? obj.recipe_id : (obj.ingredient_id != null ? obj.ingredient_id : obj.sourceId));
+        return {
+          id: obj.id,
+          type: obj.type || obj.trans_type || pageState.activeType,
+          sourceId: sourceId,
+          sourceName: obj.source_name || obj.sourceName || obj.vi_name || obj.title || obj.ingredient_name || '',
+          translatedName: obj.translated_name != null ? obj.translated_name : (obj.translatedName || obj.en_name || ''),
+          normalizedName: obj.normalized_name || obj.normalizedName || '',
+          languageCode: obj.language_code || obj.languageCode || 'en',
+          isPrimary: obj.is_primary !== undefined ? Number(obj.is_primary) : (obj.isPrimary !== undefined ? Number(obj.isPrimary) : 1),
+          status: obj.verification_status || obj.verificationStatus || obj.status || 'Pending',
+          source: obj.translation_source || obj.translationSource || obj.source || 'manual',
+          rejectionReason: obj.rejection_reason || obj.rejectionReason || '',
+          errorMessage: obj.error_message || obj.errorMessage || '',
+          reviewedBy: obj.reviewed_by != null ? obj.reviewed_by : obj.reviewedBy,
+          reviewedByName: obj.reviewed_by_name || obj.reviewedByName || obj.reviewer_name || obj.reviewerName || '',
+          reviewedAt: obj.reviewed_at || obj.reviewedAt || '',
+          createdAt: obj.created_at || obj.createdAt || '',
+          updatedAt: obj.updated_at || obj.updatedAt || ''
+        };
+      }
+
+      function statusBadgeHtml(status) {
+        var map = {
+          Approved: { cls: 'badge-success', icon: 'fa-circle-check', label: 'Đã duyệt' },
+          Pending: { cls: 'badge-warning', icon: 'fa-hourglass-half', label: 'Chờ duyệt' },
+          Rejected: { cls: 'badge-danger', icon: 'fa-ban', label: 'Từ chối' },
+          Inactive: { cls: 'badge-secondary', icon: 'fa-eye-slash', label: 'Vô hiệu hóa' }
+        };
+        var cfg = map[status] || { cls: 'badge-secondary', icon: 'fa-circle-info', label: status || 'Không rõ' };
+        return '<span class="badge ' + cfg.cls + '"><i class="fa-solid ' + cfg.icon + '"></i> ' + safeText(cfg.label) + '</span>';
+      }
+
+      function sourceBadgeHtml(source) {
+        var key = String(source || '').toLowerCase();
+        var map = {
+          bansos: { cls: 'badge-primary', label: 'BANSOS AI' },
+          gemini: { cls: 'badge-info', label: 'Gemini AI' },
+          manual: { cls: 'badge-secondary', label: 'Thủ công' },
+          failed: { cls: 'badge-danger', label: 'Lỗi AI' }
+        };
+        var cfg = map[key] || { cls: 'badge-secondary', label: source || 'Khác' };
+        return '<span class="badge ' + cfg.cls + '">' + safeText(cfg.label) + '</span>';
+      }
+
+      function formatReviewer(item) {
+        if (item.reviewedByName) return safeText(item.reviewedByName);
+        if (item.reviewedBy) return 'Admin #' + safeText(item.reviewedBy);
+        if (item.status === 'Approved' && item.reviewedAt) return '<span class="text-secondary">Hệ thống</span>';
+        return '<span class="text-light">—</span>';
+      }
+
+      function formatTs(ts) {
+        if (!ts) return '<span class="text-light">—</span>';
+        if (typeof formatDateTimeVN === 'function') return safeText(formatDateTimeVN(ts));
+        return safeText(ts);
+      }
+
+      function renderStats() {
+        var rStats = pageState.stats.recipe || {};
+        var iStats = pageState.stats.ingredient || {};
+        var active = pageState.stats[pageState.activeType] || {};
+
+        var tabRecipeEl = document.getElementById('tabCountRecipe');
+        var tabIngEl = document.getElementById('tabCountIngredient');
+        if (tabRecipeEl) tabRecipeEl.textContent = Number(rStats.total || 0);
+        if (tabIngEl) tabIngEl.textContent = Number(iStats.total || 0);
+
+        var setVal = function (id, val) {
+          var el = document.getElementById(id);
+          if (el) el.textContent = Number(val || 0);
+        };
+        setVal('statTransTotal', active.total);
+        setVal('statTransApproved', active.approved);
+        setVal('statTransPending', active.pending);
+        setVal('statTransRejected', active.rejected);
+        setVal('statTransInactive', active.inactive);
+        setVal('statTransMissing', active.missing);
+
+        var cards = document.querySelectorAll('#transStatsGrid .trans-stat-card');
+        for (var i = 0; i < cards.length; i++) {
+          var st = cards[i].getAttribute('data-stat-status');
+          if (st !== 'missing' && st === pageState.status) {
+            cards[i].classList.add('trans-stat-card--active');
+          } else {
+            cards[i].classList.remove('trans-stat-card--active');
+          }
+        }
+      }
+
+      function renderLoading() {
+        var tbody = document.getElementById('translationsTableBody');
+        if (!tbody) return;
+        tbody.innerHTML =
+          '<tr><td colspan="9" class="text-center py-8">' +
+            '<span class="spinner"></span>' +
+            '<div class="text-xs text-secondary mt-2">Đang tải danh sách bản dịch...</div>' +
+          '</td></tr>';
+      }
+
+      function renderTable() {
+        var tbody = document.getElementById('translationsTableBody');
+        var pagEl = document.getElementById('transPagination');
+        var summaryEl = document.getElementById('transResultSummary');
+        if (!tbody) return;
+
+        var items = pageState.items || [];
+        var total = Number(pageState.total || 0);
+        var page = Number(pageState.page || 1);
+        var limit = Number(pageState.limit || 20);
+        var totalPages = Math.max(1, Number(pageState.totalPages || 1));
+
+        if (summaryEl) {
+          if (total === 0) {
+            summaryEl.textContent = 'Không có bản dịch nào phù hợp';
+          } else {
+            var startIdx = (page - 1) * limit + 1;
+            var endIdx = Math.min(total, startIdx + items.length - 1);
+            summaryEl.textContent = 'Hiển thị ' + startIdx + '–' + endIdx + ' / tổng ' + total + ' bản dịch';
+          }
+        }
+
+        if (items.length === 0) {
+          var emptyHtml = (typeof CookMateUI !== 'undefined' && CookMateUI.createEmptyState)
+            ? CookMateUI.createEmptyState(
+                'fa-language',
+                'Không tìm thấy bản dịch nào',
+                'Thử thay đổi từ khóa tìm kiếm, bộ lọc trạng thái hoặc thêm bản dịch tiếng Anh thủ công mới.',
+                '<button type="button" class="btn btn-primary btn-sm" data-empty-add="1"><i class="fa-solid fa-plus"></i> Thêm bản dịch thủ công</button>'
+              )
+            : '<div class="text-center py-8 text-secondary">Không tìm thấy bản dịch nào</div>';
+          tbody.innerHTML = '<tr><td colspan="9">' + emptyHtml + '</td></tr>';
+          if (pagEl) pagEl.innerHTML = '';
+          return;
+        }
+
+        var offset = (page - 1) * limit;
+        var rowsHtml = items.map(function (item, idx) {
+          var stt = offset + idx + 1;
+          var enHtml = item.translatedName
+            ? '<strong>' + safeText(item.translatedName) + '</strong>'
+            : '<span class="text-secondary" style="font-style:italic;">(Chưa có tên tiếng Anh)</span>';
+          if (item.isPrimary === 0) {
+            enHtml += ' <span class="badge badge-info" style="font-size:10px;">Biến thể</span>';
+          }
+          if (item.errorMessage) {
+            enHtml += '<div class="trans-err-note"><i class="fa-solid fa-circle-exclamation"></i> ' + safeText(item.errorMessage) + '</div>';
+          } else if (item.rejectionReason && item.status === 'Rejected') {
+            enHtml += '<div class="trans-err-note"><i class="fa-solid fa-comment-dots"></i> Lý do: ' + safeText(item.rejectionReason) + '</div>';
+          }
+
+          var btns = [];
+          btns.push(
+            '<button type="button" class="btn btn-ghost btn-sm" data-action="detail" data-id="' + safeText(item.id) + '" title="Xem chi tiết & bản ghi gốc">' +
+              '<i class="fa-solid fa-eye text-info"></i>' +
+            '</button>'
+          );
+          btns.push(
+            '<button type="button" class="btn btn-ghost btn-sm" data-action="edit" data-id="' + safeText(item.id) + '" title="Sửa tên tiếng Anh">' +
+              '<i class="fa-solid fa-pen-to-square text-primary"></i>' +
+            '</button>'
+          );
+          if (item.status === 'Pending' || item.status === 'Rejected') {
+            btns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="approve" data-id="' + safeText(item.id) + '" title="Duyệt bản dịch">' +
+                '<i class="fa-solid fa-check text-success"></i>' +
+              '</button>'
+            );
+          }
+          if (item.status === 'Pending' || String(item.source).toLowerCase() === 'failed' || item.errorMessage) {
+            btns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="retry" data-id="' + safeText(item.id) + '" title="Thử dịch lại bằng AI">' +
+                '<i class="fa-solid fa-wand-magic-sparkles text-warning"></i>' +
+              '</button>'
+            );
+          }
+          if (item.status === 'Pending' || item.status === 'Approved') {
+            btns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="reject" data-id="' + safeText(item.id) + '" title="Từ chối bản dịch">' +
+                '<i class="fa-solid fa-xmark text-danger"></i>' +
+              '</button>'
+            );
+          }
+          if (item.status !== 'Inactive') {
+            btns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="deactivate" data-id="' + safeText(item.id) + '" title="Vô hiệu hóa bản dịch">' +
+                '<i class="fa-solid fa-ban text-secondary"></i>' +
+              '</button>'
+            );
+          }
+          if (item.status === 'Rejected' || item.status === 'Inactive') {
+            btns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-action="restore" data-id="' + safeText(item.id) + '" title="Khôi phục về Chờ duyệt">' +
+                '<i class="fa-solid fa-rotate-left text-info"></i>' +
+              '</button>'
+            );
+          }
+
+          return (
+            '<tr data-trans-row-id="' + safeText(item.id) + '">' +
+              '<td>' + stt + '</td>' +
+              '<td><span class="badge badge-secondary font-mono">#' + safeText(item.sourceId) + '</span></td>' +
+              '<td>' +
+                '<div class="font-semibold text-sm">' + safeText(item.sourceName || ('#' + item.sourceId)) + '</div>' +
+                '<div class="trans-sub-note">ID bản dịch: #' + safeText(item.id) + '</div>' +
+              '</td>' +
+              '<td>' + enHtml + '</td>' +
+              '<td>' + statusBadgeHtml(item.status) + '</td>' +
+              '<td>' + sourceBadgeHtml(item.source) + '</td>' +
+              '<td class="text-xs text-secondary">' + formatTs(item.createdAt) + '</td>' +
+              '<td class="text-xs">' + formatReviewer(item) + '</td>' +
+              '<td class="text-right"><div class="trans-actions-wrap">' + btns.join('') + '</div></td>' +
+            '</tr>'
+          );
+        }).join('');
+
+        tbody.innerHTML = rowsHtml;
+
+        if (pagEl) {
+          if (typeof CookMateUI !== 'undefined' && CookMateUI.createPagination) {
+            window.__cmTransGoPage = function (targetPage) {
+              var next = Math.max(1, Number(targetPage) || 1);
+              if (next === pageState.page) return;
+              pageState.page = next;
+              loadTranslations(false);
+            };
+            pagEl.innerHTML = CookMateUI.createPagination(page, totalPages, 'window.__cmTransGoPage');
+          } else {
+            pagEl.innerHTML = '';
+          }
+        }
+      }
+
+      function fetchStats() {
+        if (!CookMateStorage || typeof CookMateStorage.getTranslationStats !== 'function') {
+          return Promise.resolve();
+        }
+        return CookMateStorage.getTranslationStats().then(function (data) {
+          if (data) {
+            pageState.stats.recipe = data.recipe || pageState.stats.recipe;
+            pageState.stats.ingredient = data.ingredient || pageState.stats.ingredient;
+            renderStats();
+          }
+        }).catch(function () {});
+      }
+
+      function loadTranslations(alsoStats) {
+        if (!CookMateStorage || typeof CookMateStorage.listTranslations !== 'function') {
+          showErrorAlert('CookMateStorage chưa sẵn sàng cho API quản lý bản dịch.');
+          return Promise.resolve();
+        }
+        hideErrorAlert();
+        pageState.loading = true;
+        renderLoading();
+
+        var params = {
+          type: pageState.activeType,
+          q: pageState.q.trim() || undefined,
+          status: pageState.status !== 'all' ? pageState.status : 'all',
+          source: pageState.source !== 'all' ? pageState.source : 'all',
+          date_field: pageState.dateField,
+          date_from: pageState.dateFrom || undefined,
+          date_to: pageState.dateTo || undefined,
+          page: pageState.page,
+          limit: pageState.limit
+        };
+
+        var statsPromise = alsoStats ? fetchStats() : Promise.resolve();
+
+        return Promise.all([
+          CookMateStorage.listTranslations(params),
+          statsPromise
+        ]).then(function (results) {
+          var data = results[0] || {};
+          var rawItems = Array.isArray(data.items) ? data.items : [];
+          pageState.items = rawItems.map(normalizeItem);
+          pageState.total = Number(data.total != null ? data.total : rawItems.length);
+          pageState.page = Number(data.page || pageState.page || 1);
+          pageState.totalPages = Math.max(1, Number(data.totalPages || Math.ceil(pageState.total / pageState.limit) || 1));
+          if (data.stats) {
+            if (data.stats.recipe || data.stats.ingredient) {
+              pageState.stats.recipe = data.stats.recipe || pageState.stats.recipe;
+              pageState.stats.ingredient = data.stats.ingredient || pageState.stats.ingredient;
+            } else {
+              pageState.stats[pageState.activeType] = data.stats;
+            }
+          }
+          renderStats();
+          renderTable();
+        }).catch(function (err) {
+          var msg = (err && err.message) || 'Không thể tải danh sách bản dịch từ máy chủ.';
+          showErrorAlert(msg);
+          showToast(msg, 'error');
+          var tbody = document.getElementById('translationsTableBody');
+          if (tbody) {
+            tbody.innerHTML =
+              '<tr><td colspan="9" class="text-center py-8 text-danger">' +
+                '<i class="fa-solid fa-triangle-exclamation mr-2"></i>' + safeText(msg) +
+              '</td></tr>';
+          }
+        }).finally(function () {
+          pageState.loading = false;
+        });
+      }
+
+      function findItemById(id) {
+        for (var i = 0; i < pageState.items.length; i++) {
+          if (String(pageState.items[i].id) === String(id)) return pageState.items[i];
+        }
+        return null;
+      }
+
+      function closeCurrentModal() {
+        var m = document.getElementById('cookmate-modal');
+        if (m) m.remove();
+      }
+
+      function openDetailModal(transId) {
+        CookMateUI.showModal({
+          title: '<i class="fa-solid fa-language text-primary"></i> Chi tiết bản dịch #' + safeText(transId),
+          content: '<div class="text-center py-6"><span class="spinner"></span><div class="text-xs text-secondary mt-2">Đang tải chi tiết bản dịch và bản ghi gốc...</div></div>',
+          footer: '<button type="button" class="btn btn-secondary" id="detailCloseBtn">Đóng</button>',
+          size: 'large'
+        });
+        var closeBtn = document.getElementById('detailCloseBtn');
+        if (closeBtn) closeBtn.addEventListener('click', closeCurrentModal);
+
+        CookMateStorage.getTranslationDetail(pageState.activeType, transId).then(function (data) {
+          var modalEl = document.getElementById('cookmate-modal');
+          if (!modalEl) return;
+
+          var transRaw = data.translation || data.item || data;
+          var item = normalizeItem(transRaw);
+          var src = data.source || data.source_record || data.recipe || data.ingredient || {};
+          var variants = data.variants || data.siblings || data.sibling_variants || [];
+
+          var metaHtml =
+            '<div class="review-section">' +
+              '<h4 class="review-section__title"><i class="fa-solid fa-tag"></i> Thông tin bản dịch</h4>' +
+              '<div class="review-meta-grid">' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">ID bản dịch</span><span class="review-meta-item__value">#' + safeText(item.id) + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">ID gốc (' + (pageState.activeType === 'recipe' ? 'recipe_id' : 'ingredient_id') + ')</span><span class="review-meta-item__value">#' + safeText(item.sourceId) + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Tên tiếng Việt</span><span class="review-meta-item__value">' + safeText(item.sourceName || src.title || src.name || '—') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Tên tiếng Anh</span><span class="review-meta-item__value">' + safeText(item.translatedName || '(Chưa có)') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Chuẩn hóa tìm kiếm</span><span class="review-meta-item__value font-mono">' + safeText(item.normalizedName || '—') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Trạng thái</span><span class="review-meta-item__value">' + statusBadgeHtml(item.status) + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Nguồn dịch</span><span class="review-meta-item__value">' + sourceBadgeHtml(item.source) + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Người duyệt / Thời gian</span><span class="review-meta-item__value">' + formatReviewer(item) + (item.reviewedAt ? ' (' + formatTs(item.reviewedAt) + ')' : '') + '</span></div>' +
+              '</div>';
+
+          if (item.rejectionReason || item.errorMessage) {
+            metaHtml +=
+              '<div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:#FEF2F2;border:1px solid #FECACA;color:#B91C1C;font-size:13px;">' +
+                (item.rejectionReason ? '<div><strong>Lý do từ chối:</strong> ' + safeText(item.rejectionReason) + '</div>' : '') +
+                (item.errorMessage ? '<div><strong>Ghi chú / Lỗi:</strong> ' + safeText(item.errorMessage) + '</div>' : '') +
+              '</div>';
+          }
+          metaHtml += '</div>';
+
+          var srcHtml = '<div class="review-section">';
+          if (pageState.activeType === 'recipe') {
+            srcHtml += '<h4 class="review-section__title"><i class="fa-solid fa-book-open"></i> Bản ghi gốc Công thức (MySQL)</h4>';
+            var totalMin = (Number(src.prepTime || src.prep_time || 0) + Number(src.cookTime || src.cook_time || 0));
+            srcHtml +=
+              '<div class="review-meta-grid">' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Tên công thức</span><span class="review-meta-item__value">' + safeText(src.title || item.sourceName || '—') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Danh mục</span><span class="review-meta-item__value">' + safeText(src.categoryName || src.category_name || src.category || '—') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Trạng thái công thức</span><span class="review-meta-item__value">' + safeText(src.status || '—') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Thời gian / Độ khó</span><span class="review-meta-item__value">' + (totalMin ? totalMin + ' phút' : '—') + ' • ' + safeText(src.difficulty || '—') + '</span></div>' +
+              '</div>';
+            if (src.description) {
+              srcHtml += '<p class="text-sm text-secondary mt-3">' + safeText(src.description) + '</p>';
+            }
+            var ings = Array.isArray(src.ingredients) ? src.ingredients : [];
+            if (ings.length > 0) {
+              srcHtml += '<div class="mt-3"><strong class="text-xs text-secondary uppercase">Nguyên liệu (' + ings.length + '):</strong><div class="flex flex-wrap gap-2 mt-2">';
+              srcHtml += ings.slice(0, 18).map(function (ing) {
+                var label = typeof ing === 'string'
+                  ? ing
+                  : ((ing.name || ing.ingredient_name || '') + (ing.amount ? ' (' + ing.amount + (ing.unit ? ' ' + ing.unit : '') + ')' : ''));
+                return '<span class="badge badge-secondary">' + safeText(label) + '</span>';
+              }).join('');
+              srcHtml += '</div></div>';
+            }
+          } else {
+            srcHtml += '<h4 class="review-section__title"><i class="fa-solid fa-carrot"></i> Bản ghi gốc Nguyên liệu (MySQL)</h4>';
+            srcHtml +=
+              '<div class="review-meta-grid">' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Tên nguyên liệu</span><span class="review-meta-item__value">' + safeText(src.name || src.ingredient_name || item.sourceName || '—') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Nhóm nguyên liệu</span><span class="review-meta-item__value">' + safeText(src.category || '—') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Đơn vị chuẩn</span><span class="review-meta-item__value">' + safeText(src.unit || 'g') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Calo / 100g</span><span class="review-meta-item__value">' + safeText(src.calories != null ? src.calories : '—') + ' kcal</span></div>' +
+              '</div>';
+          }
+          srcHtml += '</div>';
+
+          var varHtml = '';
+          if (Array.isArray(variants) && variants.length > 0) {
+            varHtml += '<div class="review-section"><h4 class="review-section__title"><i class="fa-solid fa-code-branch"></i> Các biến thể tên tiếng Anh cùng ID gốc (' + variants.length + ')</h4><div class="flex flex-col gap-2">';
+            varHtml += variants.map(function (v) {
+              var nv = normalizeItem(v);
+              return '<div class="flex items-center justify-between gap-2 p-2" style="background:#FAFAFA;border:1px solid var(--border-light);border-radius:8px;">' +
+                '<div><strong>' + safeText(nv.translatedName || '(Trống)') + '</strong> <span class="text-xs text-secondary">#' + safeText(nv.id) + '</span></div>' +
+                '<div class="flex items-center gap-2">' + sourceBadgeHtml(nv.source) + statusBadgeHtml(nv.status) + '</div>' +
+              '</div>';
+            }).join('');
+            varHtml += '</div></div>';
+          }
+
+          var bodyEl = modalEl.querySelector('.modal-body');
+          var footerEl = modalEl.querySelector('.modal-footer');
+          if (bodyEl) bodyEl.innerHTML = metaHtml + srcHtml + varHtml;
+          if (footerEl) {
+            footerEl.innerHTML =
+              '<button type="button" class="btn btn-secondary btn-sm" id="detailModalCloseBtn">Đóng</button>' +
+              '<button type="button" class="btn btn-primary btn-sm" id="detailModalEditBtn"><i class="fa-solid fa-pen-to-square"></i> Sửa tên tiếng Anh</button>';
+            var bClose = footerEl.querySelector('#detailModalCloseBtn');
+            var bEdit = footerEl.querySelector('#detailModalEditBtn');
+            if (bClose) bClose.addEventListener('click', closeCurrentModal);
+            if (bEdit) bEdit.addEventListener('click', function () {
+              closeCurrentModal();
+              openEditModal(item);
+            });
+          }
+        }).catch(function (err) {
+          var modalEl = document.getElementById('cookmate-modal');
+          if (!modalEl) return;
+          var bodyEl = modalEl.querySelector('.modal-body');
+          if (bodyEl) {
+            bodyEl.innerHTML = '<div class="text-danger text-sm py-4"><i class="fa-solid fa-triangle-exclamation mr-2"></i>' + safeText((err && err.message) || 'Không thể tải chi tiết bản dịch.') + '</div>';
+          }
+        });
+      }
+
+      function openEditModal(item) {
+        if (!item) return;
+        var idFieldLabel = pageState.activeType === 'recipe' ? 'ID công thức (recipe_id — chỉ đọc)' : 'ID nguyên liệu (ingredient_id — chỉ đọc)';
+        var content =
+          '<form id="editTranslationForm">' +
+            '<div class="form-group">' +
+              '<label class="form-label">' + safeText(idFieldLabel) + '</label>' +
+              '<input type="text" class="form-input" value="#' + safeText(item.sourceId) + '" readonly disabled style="background-color:#F3F4F6;cursor:not-allowed;">' +
+              '<span class="form-hint">Không cho phép chỉnh sửa ID gốc để bảo toàn liên kết dữ liệu MySQL.</span>' +
+            '</div>' +
+            '<div class="form-group">' +
+              '<label class="form-label">Tên tiếng Việt gốc</label>' +
+              '<input type="text" class="form-input" value="' + safeText(item.sourceName) + '" readonly disabled style="background-color:#F3F4F6;">' +
+            '</div>' +
+            '<div class="form-group" style="margin-bottom:0;">' +
+              '<label class="form-label" for="editTranslatedNameInput">Tên tiếng Anh <span class="required">*</span></label>' +
+              '<input type="text" id="editTranslatedNameInput" class="form-input" value="' + safeText(item.translatedName) + '" placeholder="Ví dụ: Lemongrass Chili Stir-Fried Snails" maxlength="200" required>' +
+              '<span class="form-error" id="editTranslatedNameErr" style="display:none;"></span>' +
+            '</div>' +
+          '</form>';
+
+        CookMateUI.showModal({
+          title: '<i class="fa-solid fa-pen-to-square text-primary"></i> Chỉnh sửa bản dịch #' + safeText(item.id),
+          content: content,
+          footer:
+            '<button type="button" class="btn btn-secondary" id="editTransCancelBtn">Hủy</button>' +
+            '<button type="button" class="btn btn-primary" id="editTransSaveBtn"><i class="fa-solid fa-floppy-disk"></i> Lưu thay đổi</button>',
+          size: 'medium'
+        });
+
+        var inp = document.getElementById('editTranslatedNameInput');
+        var errEl = document.getElementById('editTranslatedNameErr');
+        var saveBtn = document.getElementById('editTransSaveBtn');
+        var cancelBtn = document.getElementById('editTransCancelBtn');
+        if (inp) inp.focus();
+        if (cancelBtn) cancelBtn.addEventListener('click', closeCurrentModal);
+
+        function submitEdit() {
+          var val = inp ? inp.value.trim() : '';
+          if (!val || val.length < 2) {
+            if (errEl) {
+              errEl.textContent = 'Vui lòng nhập tên tiếng Anh hợp lệ (ít nhất 2 ký tự).';
+              errEl.style.display = 'block';
+            }
+            return;
+          }
+          if (errEl) errEl.style.display = 'none';
+          if (saveBtn) {
+            saveBtn.disabled = true;
+            saveBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang lưu...';
+          }
+          CookMateStorage.updateTranslation(pageState.activeType, item.id, { translated_name: val })
+            .then(function () {
+              closeCurrentModal();
+              showToast('Đã cập nhật tên tiếng Anh thành công.', 'success');
+              loadTranslations(true);
+            })
+            .catch(function (err) {
+              if (saveBtn) {
+                saveBtn.disabled = false;
+                saveBtn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu thay đổi';
+              }
+              var msg = (err && err.message) || 'Không thể cập nhật bản dịch.';
+              if (errEl) {
+                errEl.textContent = msg;
+                errEl.style.display = 'block';
+              }
+              showToast(msg, 'error');
+            });
+        }
+
+        if (saveBtn) saveBtn.addEventListener('click', submitEdit);
+        var form = document.getElementById('editTranslationForm');
+        if (form) {
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            submitEdit();
+          });
+        }
+      }
+
+      function openAddManualModal() {
+        var defaultType = pageState.activeType;
+        var content =
+          '<form id="addManualTransForm">' +
+            '<div class="form-group">' +
+              '<label class="form-label" for="addTransTypeSelect">Loại bản dịch <span class="required">*</span></label>' +
+              '<select id="addTransTypeSelect" class="form-select">' +
+                '<option value="recipe"' + (defaultType === 'recipe' ? ' selected' : '') + '>Công thức (RECIPE_TRANSLATIONS)</option>' +
+                '<option value="ingredient"' + (defaultType === 'ingredient' ? ' selected' : '') + '>Nguyên liệu (INGREDIENT_TRANSLATIONS)</option>' +
+              '</select>' +
+            '</div>' +
+            '<div class="form-group">' +
+              '<label class="form-label" for="addTransSourceLookup">Tìm nhanh công thức / nguyên liệu gốc</label>' +
+              '<input type="text" id="addTransSourceLookup" class="form-input" placeholder="Gõ tên tiếng Việt để chọn nhanh ID gốc..." autocomplete="off">' +
+              '<div id="addTransPickList" class="trans-pick-list"></div>' +
+            '</div>' +
+            '<div class="grid grid-2 gap-3">' +
+              '<div class="form-group">' +
+                '<label class="form-label" for="addTransSourceId">Mã bản ghi gốc <span class="required">*</span></label>' +
+                '<input type="number" id="addTransSourceId" class="form-input" min="1" placeholder="Ví dụ: 1" required>' +
+              '</div>' +
+              '<div class="form-group">' +
+                '<label class="form-label" for="addTransStatusSelect">Trạng thái khởi tạo</label>' +
+                '<select id="addTransStatusSelect" class="form-select">' +
+                  '<option value="Approved">Đã duyệt ngay</option>' +
+                  '<option value="Pending">Chờ duyệt</option>' +
+                '</select>' +
+              '</div>' +
+            '</div>' +
+            '<div class="form-group" style="margin-bottom:0;">' +
+              '<label class="form-label" for="addTransEnName">Tên tiếng Anh <span class="required">*</span></label>' +
+              '<input type="text" id="addTransEnName" class="form-input" placeholder="Ví dụ: Lemongrass Chili Stir-Fried Snails" maxlength="200" required>' +
+              '<span class="form-error" id="addManualTransErr" style="display:none;"></span>' +
+            '</div>' +
+          '</form>';
+
+        CookMateUI.showModal({
+          title: '<i class="fa-solid fa-plus-circle text-primary"></i> Thêm bản dịch / biến thể thủ công',
+          content: content,
+          footer:
+            '<button type="button" class="btn btn-secondary" id="addTransCancelBtn">Hủy</button>' +
+            '<button type="button" class="btn btn-primary" id="addTransSubmitBtn"><i class="fa-solid fa-plus"></i> Tạo bản dịch</button>',
+          size: 'medium'
+        });
+
+        var typeSel = document.getElementById('addTransTypeSelect');
+        var lookupInp = document.getElementById('addTransSourceLookup');
+        var pickList = document.getElementById('addTransPickList');
+        var sourceIdInp = document.getElementById('addTransSourceId');
+        var enNameInp = document.getElementById('addTransEnName');
+        var statusSel = document.getElementById('addTransStatusSelect');
+        var errEl = document.getElementById('addManualTransErr');
+        var cancelBtn = document.getElementById('addTransCancelBtn');
+        var submitBtn = document.getElementById('addTransSubmitBtn');
+
+        if (cancelBtn) cancelBtn.addEventListener('click', closeCurrentModal);
+
+        function refreshQuickPick() {
+          if (!pickList || !lookupInp || !typeSel) return;
+          var q = lookupInp.value.trim().toLowerCase();
+          if (!q) {
+            pickList.classList.remove('is-open');
+            pickList.innerHTML = '';
+            return;
+          }
+          var t = typeSel.value;
+          var sourceItems = (t === 'recipe')
+            ? (CookMateStorage.getAllRecipes ? CookMateStorage.getAllRecipes(true) : [])
+            : (CookMateStorage.getAllIngredients ? CookMateStorage.getAllIngredients() : []);
+
+          var matches = sourceItems.filter(function (row) {
+            var name = String(row.title || row.name || '').toLowerCase();
+            return name.indexOf(q) !== -1 || String(row.id) === q;
+          }).slice(0, 12);
+
+          if (matches.length === 0) {
+            pickList.innerHTML = '<div class="p-3 text-xs text-secondary">Không thấy trong bộ nhớ đệm — bạn vẫn có thể nhập trực tiếp ID gốc bên dưới.</div>';
+            pickList.classList.add('is-open');
+            return;
+          }
+          pickList.innerHTML = matches.map(function (row) {
+            var label = row.title || row.name || ('#' + row.id);
+            return '<button type="button" class="trans-pick-item" data-pick-id="' + safeText(row.id) + '" data-pick-name="' + safeText(label) + '">' +
+              '<span>' + safeText(label) + '</span>' +
+              '<span class="badge badge-secondary font-mono">#' + safeText(row.id) + '</span>' +
+            '</button>';
+          }).join('');
+          pickList.classList.add('is-open');
+        }
+
+        if (lookupInp) lookupInp.addEventListener('input', refreshQuickPick);
+        if (typeSel) typeSel.addEventListener('change', refreshQuickPick);
+        if (pickList) {
+          pickList.addEventListener('click', function (e) {
+            var btn = e.target.closest('.trans-pick-item');
+            if (!btn) return;
+            if (sourceIdInp) sourceIdInp.value = btn.getAttribute('data-pick-id') || '';
+            if (lookupInp) lookupInp.value = btn.getAttribute('data-pick-name') || '';
+            pickList.classList.remove('is-open');
+            if (enNameInp) enNameInp.focus();
+          });
+        }
+
+        function submitCreate() {
+          var t = typeSel ? typeSel.value : 'recipe';
+          var sourceId = sourceIdInp ? parseInt(sourceIdInp.value, 10) : 0;
+          var enName = enNameInp ? enNameInp.value.trim() : '';
+          var st = statusSel ? statusSel.value : 'Approved';
+
+          if (!sourceId || sourceId < 1) {
+            if (errEl) {
+              errEl.textContent = 'Vui lòng nhập ID gốc hợp lệ (số nguyên dương).';
+              errEl.style.display = 'block';
+            }
+            return;
+          }
+          if (!enName || enName.length < 2) {
+            if (errEl) {
+              errEl.textContent = 'Vui lòng nhập tên tiếng Anh hợp lệ.';
+              errEl.style.display = 'block';
+            }
+            return;
+          }
+          if (errEl) errEl.style.display = 'none';
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang tạo...';
+          }
+
+          CookMateStorage.createTranslation({
+            type: t,
+            source_id: sourceId,
+            translated_name: enName,
+            language_code: 'en',
+            verification_status: st
+          }).then(function () {
+            closeCurrentModal();
+            showToast('Đã thêm bản dịch mới thành công.', 'success');
+            if (pageState.activeType !== t) {
+              switchTab(t);
+            } else {
+              pageState.page = 1;
+              loadTranslations(true);
+            }
+          }).catch(function (err) {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.innerHTML = '<i class="fa-solid fa-plus"></i> Tạo bản dịch';
+            }
+            var msg = (err && err.message) || 'Không thể tạo bản dịch mới.';
+            if (errEl) {
+              errEl.textContent = msg;
+              errEl.style.display = 'block';
+            }
+            showToast(msg, 'error');
+          });
+        }
+
+        if (submitBtn) submitBtn.addEventListener('click', submitCreate);
+        var form = document.getElementById('addManualTransForm');
+        if (form) {
+          form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            submitCreate();
+          });
+        }
+      }
+
+      function openRejectModal(item) {
+        if (!item) return;
+        var content =
+          '<p class="text-sm mb-3">Bạn sắp từ chối bản dịch tiếng Anh cho <strong>' + safeText(item.sourceName || ('#' + item.sourceId)) + '</strong> (' + safeText(item.translatedName || 'trống') + '). Bản dịch bị từ chối sẽ không tham gia tìm kiếm tiếng Anh.</p>' +
+          '<div class="form-group" style="margin-bottom:0;">' +
+            '<label class="form-label" for="rejectReasonInput">Lý do từ chối (tùy chọn)</label>' +
+            '<textarea id="rejectReasonInput" class="form-textarea" rows="3" maxlength="500" placeholder="Ví dụ: Dịch sai nghĩa ẩm thực, chưa đúng nguyên liệu..."></textarea>' +
+          '</div>';
+
+        CookMateUI.showModal({
+          title: '<i class="fa-solid fa-ban text-danger"></i> Xác nhận từ chối bản dịch #' + safeText(item.id),
+          content: content,
+          footer:
+            '<button type="button" class="btn btn-secondary" id="rejectCancelBtn">Hủy</button>' +
+            '<button type="button" class="btn btn-danger" id="rejectConfirmBtn"><i class="fa-solid fa-xmark"></i> Xác nhận từ chối</button>',
+          size: 'small'
+        });
+
+        var cancelBtn = document.getElementById('rejectCancelBtn');
+        var confirmBtn = document.getElementById('rejectConfirmBtn');
+        var reasonInp = document.getElementById('rejectReasonInput');
+        if (cancelBtn) cancelBtn.addEventListener('click', closeCurrentModal);
+        if (confirmBtn) {
+          confirmBtn.addEventListener('click', function () {
+            var reason = reasonInp ? reasonInp.value.trim() : '';
+            confirmBtn.disabled = true;
+            confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang xử lý...';
+            CookMateStorage.rejectTranslation(pageState.activeType, item.id, reason)
+              .then(function () {
+                closeCurrentModal();
+                showToast('Đã từ chối bản dịch #' + item.id + '.', 'info');
+                loadTranslations(true);
+              })
+              .catch(function (err) {
+                confirmBtn.disabled = false;
+                confirmBtn.innerHTML = '<i class="fa-solid fa-xmark"></i> Xác nhận từ chối';
+                showToast((err && err.message) || 'Không thể từ chối bản dịch.', 'error');
+              });
+          });
+        }
+      }
+
+      function handleApprove(item, btnEl) {
+        if (!item) return;
+        if (!item.translatedName || !item.translatedName.trim()) {
+          showToast('Bản dịch chưa có tên tiếng Anh. Vui lòng sửa tên tiếng Anh trước khi duyệt.', 'warning');
+          openEditModal(item);
+          return;
+        }
+        if (btnEl) btnEl.disabled = true;
+        CookMateStorage.approveTranslation(pageState.activeType, item.id)
+          .then(function () {
+            showToast('Đã duyệt bản dịch "' + item.translatedName + '".', 'success');
+            loadTranslations(true);
+          })
+          .catch(function (err) {
+            if (btnEl) btnEl.disabled = false;
+            showToast((err && err.message) || 'Không thể duyệt bản dịch.', 'error');
+          });
+      }
+
+      function handleRetry(item, btnEl) {
+        if (!item) return;
+        if (btnEl) {
+          btnEl.disabled = true;
+          btnEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        }
+        CookMateStorage.retryTranslation(pageState.activeType, item.id)
+          .then(function () {
+            showToast('Đã thử dịch lại AI cho #' + item.id + '. Vui lòng kiểm tra và duyệt.', 'success');
+            loadTranslations(true);
+          })
+          .catch(function (err) {
+            if (btnEl) {
+              btnEl.disabled = false;
+              btnEl.innerHTML = '<i class="fa-solid fa-wand-magic-sparkles text-warning"></i>';
+            }
+            showToast((err && err.message) || 'Thử dịch lại AI thất bại.', 'error');
+            loadTranslations(true);
+          });
+      }
+
+      function handleDeactivate(item) {
+        if (!item) return;
+        CookMateUI.showConfirm(
+          'Vô hiệu hóa bản dịch "' + (item.translatedName || ('#' + item.id)) + '"? Bản ghi công thức/nguyên liệu gốc không bị xóa, nhưng tên tiếng Anh này sẽ ngừng tham gia tìm kiếm.',
+          function () {
+            CookMateStorage.deactivateTranslation(pageState.activeType, item.id)
+              .then(function () {
+                showToast('Đã vô hiệu hóa bản dịch #' + item.id + '.', 'info');
+                loadTranslations(true);
+              })
+              .catch(function (err) {
+                showToast((err && err.message) || 'Không thể vô hiệu hóa bản dịch.', 'error');
+              });
+          }
+        );
+      }
+
+      function handleRestore(item, btnEl) {
+        if (!item) return;
+        if (btnEl) btnEl.disabled = true;
+        CookMateStorage.restoreTranslation(pageState.activeType, item.id)
+          .then(function () {
+            showToast('Đã khôi phục bản dịch #' + item.id + ' về trạng thái Chờ duyệt.', 'success');
+            loadTranslations(true);
+          })
+          .catch(function (err) {
+            if (btnEl) btnEl.disabled = false;
+            showToast((err && err.message) || 'Không thể khôi phục bản dịch.', 'error');
+          });
+      }
+
+      function switchTab(nextType) {
+        if (nextType !== 'recipe' && nextType !== 'ingredient') return;
+        pageState.activeType = nextType;
+        pageState.page = 1;
+        var tabBtns = document.querySelectorAll('[data-trans-tab]');
+        for (var i = 0; i < tabBtns.length; i++) {
+          var isMatch = tabBtns[i].getAttribute('data-trans-tab') === nextType;
+          tabBtns[i].classList.toggle('active', isMatch);
+          tabBtns[i].setAttribute('aria-selected', isMatch ? 'true' : 'false');
+        }
+        renderStats();
+        loadTranslations(false);
+      }
+
+      function bindUiEvents() {
+        var tabBtns = document.querySelectorAll('[data-trans-tab]');
+        for (var i = 0; i < tabBtns.length; i++) {
+          tabBtns[i].addEventListener('click', function () {
+            switchTab(this.getAttribute('data-trans-tab'));
+          });
+        }
+
+        var statCards = document.querySelectorAll('#transStatsGrid .trans-stat-card');
+        for (var j = 0; j < statCards.length; j++) {
+          statCards[j].addEventListener('click', function () {
+            var st = this.getAttribute('data-stat-status');
+            if (!st || st === 'missing') return;
+            pageState.status = st;
+            pageState.page = 1;
+            var statusSel = document.getElementById('transStatusFilter');
+            if (statusSel) statusSel.value = st;
+            loadTranslations(false);
+          });
+        }
+
+        var searchInp = document.getElementById('transSearchInput');
+        if (searchInp) {
+          searchInp.addEventListener('input', function () {
+            clearTimeout(pageState.searchTimer);
+            var val = searchInp.value;
+            pageState.searchTimer = setTimeout(function () {
+              pageState.q = val;
+              pageState.page = 1;
+              loadTranslations(false);
+            }, 300);
+          });
+          searchInp.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              clearTimeout(pageState.searchTimer);
+              pageState.q = searchInp.value;
+              pageState.page = 1;
+              loadTranslations(false);
+            }
+          });
+        }
+
+        var statusFilter = document.getElementById('transStatusFilter');
+        if (statusFilter) {
+          statusFilter.addEventListener('change', function () {
+            pageState.status = statusFilter.value || 'all';
+            pageState.page = 1;
+            loadTranslations(false);
+          });
+        }
+
+        var sourceFilter = document.getElementById('transSourceFilter');
+        if (sourceFilter) {
+          sourceFilter.addEventListener('change', function () {
+            pageState.source = sourceFilter.value || 'all';
+            pageState.page = 1;
+            loadTranslations(false);
+          });
+        }
+
+        var dateField = document.getElementById('transDateField');
+        var dateFrom = document.getElementById('transDateFrom');
+        var dateTo = document.getElementById('transDateTo');
+        if (dateField) {
+          dateField.addEventListener('change', function () {
+            pageState.dateField = dateField.value || 'created_at';
+            pageState.page = 1;
+            if (pageState.dateFrom || pageState.dateTo) loadTranslations(false);
+          });
+        }
+        if (dateFrom) {
+          dateFrom.addEventListener('change', function () {
+            pageState.dateFrom = dateFrom.value || '';
+            pageState.page = 1;
+            loadTranslations(false);
+          });
+        }
+        if (dateTo) {
+          dateTo.addEventListener('change', function () {
+            pageState.dateTo = dateTo.value || '';
+            pageState.page = 1;
+            loadTranslations(false);
+          });
+        }
+
+        var resetBtn = document.getElementById('btnResetFilters');
+        if (resetBtn) {
+          resetBtn.addEventListener('click', function () {
+            pageState.q = '';
+            pageState.status = 'all';
+            pageState.source = 'all';
+            pageState.dateField = 'created_at';
+            pageState.dateFrom = '';
+            pageState.dateTo = '';
+            pageState.page = 1;
+            if (searchInp) searchInp.value = '';
+            if (statusFilter) statusFilter.value = 'all';
+            if (sourceFilter) sourceFilter.value = 'all';
+            if (dateField) dateField.value = 'created_at';
+            if (dateFrom) dateFrom.value = '';
+            if (dateTo) dateTo.value = '';
+            loadTranslations(false);
+          });
+        }
+
+        var refreshBtn = document.getElementById('btnRefreshTrans');
+        if (refreshBtn) {
+          refreshBtn.addEventListener('click', function () {
+            loadTranslations(true);
+          });
+        }
+
+        var dismissAlertBtn = document.getElementById('btnDismissTransAlert');
+        if (dismissAlertBtn) {
+          dismissAlertBtn.addEventListener('click', hideErrorAlert);
+        }
+
+        var headerAddBtn = document.getElementById('btnHeaderAddTrans');
+        var toolbarAddBtn = document.getElementById('btnToolbarAddTrans');
+        if (headerAddBtn) headerAddBtn.addEventListener('click', openAddManualModal);
+        if (toolbarAddBtn) toolbarAddBtn.addEventListener('click', openAddManualModal);
+
+        var tbody = document.getElementById('translationsTableBody');
+        if (tbody) {
+          tbody.addEventListener('click', function (e) {
+            var emptyAdd = e.target.closest('[data-empty-add]');
+            if (emptyAdd) {
+              openAddManualModal();
+              return;
+            }
+            var btn = e.target.closest('button[data-action]');
+            if (!btn) return;
+            var action = btn.getAttribute('data-action');
+            var id = btn.getAttribute('data-id');
+            var item = findItemById(id);
+            if (action === 'detail') openDetailModal(id);
+            else if (action === 'edit') openEditModal(item);
+            else if (action === 'approve') handleApprove(item, btn);
+            else if (action === 'retry') handleRetry(item, btn);
+            else if (action === 'reject') openRejectModal(item);
+            else if (action === 'deactivate') handleDeactivate(item);
+            else if (action === 'restore') handleRestore(item, btn);
+          });
+        }
+      }
+
+      function init() {
+        if (!checkAuth()) return;
+        updatePendingBadge();
+        bindUiEvents();
+        loadTranslations(true);
+      }
+
+      document.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>

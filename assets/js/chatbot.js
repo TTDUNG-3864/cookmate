@@ -1,9 +1,10 @@
-// CookMate ChefBot AI — 100% MySQL 300-Recipe Grounded Culinary Assistant.
+// CookMate ChefBot AI — MySQL Grounded Culinary Assistant.
 // API credentials remain strictly server-managed; this widget exchanges only chat & diagnostics metadata.
 (function () {
   'use strict';
 
-  var state = { open: false, expanded: false, busy: false, sessionId: '', csrfToken: '', recipeId: null };
+  var state = { open: false, expanded: false, busy: false, sessionId: '', csrfToken: '', recipeId: null, recipeCount: null, activeController: null, requestSeq: 0 };
+  var lifecycle = { initCount: 0, mounted: false, onWindowKeydown: null, onWindowResize: null, onDomContentLoaded: null };
   var API_BASE = String(window.COOKMATE_API_BASE_URL || '').replace(/\/$/, '');
   var QUICK_PROMPTS = [
     ['🥘', 'Gợi ý món từ nguyên liệu', 'Tôi có thịt gà và cà chua, nấu món gì?'],
@@ -62,9 +63,62 @@
     options = options || {};
     var headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
     if (state.csrfToken) headers['X-CSRF-Token'] = state.csrfToken;
-    return fetch(API_BASE + path, Object.assign({ credentials: 'include', headers: headers }, options))
+    var cleanPath = String(path || '').split('?')[0];
+    var defaultTimeout = cleanPath === '/api/chatbot' ? 35000 : 10000;
+    var timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : defaultTimeout;
+    var externalSignal = options.signal || null;
+    var abortedByCaller = Boolean(externalSignal && externalSignal.aborted);
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var didTimeout = false;
+    var timerId = null;
+    var onExternalAbort = null;
+    var fetchOpts = Object.assign({ credentials: 'include', headers: headers }, options);
+    delete fetchOpts.timeoutMs;
+    if (controller) {
+      fetchOpts.signal = controller.signal;
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          abortedByCaller = true;
+          controller.abort();
+        } else if (typeof externalSignal.addEventListener === 'function') {
+          onExternalAbort = function () {
+            abortedByCaller = true;
+            clearTimer();
+            controller.abort();
+          };
+          externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+      }
+      if (!abortedByCaller) {
+        timerId = setTimeout(function () {
+          didTimeout = true;
+          controller.abort();
+        }, timeoutMs);
+      }
+    } else if (externalSignal) {
+      fetchOpts.signal = externalSignal;
+    }
+    function clearTimer() {
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      if (externalSignal && onExternalAbort && typeof externalSignal.removeEventListener === 'function') {
+        externalSignal.removeEventListener('abort', onExternalAbort);
+        onExternalAbort = null;
+      }
+    }
+    if (abortedByCaller) {
+      clearTimer();
+      var earlyAbortErr = new Error('Request aborted');
+      earlyAbortErr.name = 'AbortError';
+      earlyAbortErr.isAborted = true;
+      return Promise.reject(earlyAbortErr);
+    }
+    return fetch(API_BASE + path, fetchOpts)
       .then(function (response) {
         return response.json().catch(function () { return {}; }).then(function (data) {
+          clearTimer();
           if (data.csrfToken) state.csrfToken = data.csrfToken;
           if (!response.ok || data.success === false) {
             var err = new Error(data.reply || data.error || 'Không thể kết nối với CookMate.');
@@ -73,6 +127,22 @@
           }
           return data;
         });
+      })
+      .catch(function (error) {
+        clearTimer();
+        if (abortedByCaller || (externalSignal && externalSignal.aborted && !didTimeout)) {
+          var abortErr = (error && error.name === 'AbortError') ? error : new Error('Request aborted');
+          abortErr.name = 'AbortError';
+          abortErr.isAborted = true;
+          abortErr.isTimeout = false;
+          throw abortErr;
+        }
+        if (didTimeout || (error && error.name === 'AbortError')) {
+          var timeoutErr = new Error('Yêu cầu xử lý AI đã vượt quá thời gian chờ. Vui lòng thử lại hoặc đặt câu hỏi ngắn gọn hơn.');
+          timeoutErr.isTimeout = true;
+          throw timeoutErr;
+        }
+        throw error;
       });
   }
 
@@ -82,17 +152,17 @@
   }
 
   function formatProviderLabel(diag) {
-    if (!diag || typeof diag !== 'object') return { cls: 'is-gemini', text: '🟢 Gemini 2.5 Flash · Sẵn sàng' };
+    if (!diag || typeof diag !== 'object') return { cls: 'is-gemini', text: '🟢 CookMate AI · Sẵn sàng' };
     var prov = String(diag.activeProvider || '');
     var model = String(diag.modelUsed || '');
+    if (prov === 'bansos') {
+      return { cls: 'is-gemini', text: '🟢 ' + (model || 'CookMate AI') };
+    }
     if (prov === 'gemini') {
       var nice = model === 'gemini-2.5-flash' ? 'Gemini 2.5 Flash'
         : model === 'gemini-2.5-flash-lite' ? 'Gemini 2.5 Flash-Lite'
         : ('Gemini (' + model + ')');
       return { cls: 'is-gemini', text: '🟢 ' + nice };
-    }
-    if (prov === 'ollama') {
-      return { cls: 'is-ollama', text: '🟡 Đang dùng Ollama cục bộ (' + (model || 'qwen3.5:4b') + ')' };
     }
     return { cls: 'is-sql', text: '🟢 Dữ liệu chuẩn MySQL CookMate' };
   }
@@ -113,7 +183,8 @@
       '#cmChefBotLauncher{position:fixed;right:24px;bottom:22px;z-index:9998;border:0;border-radius:999px;background:linear-gradient(135deg,#E85D2A,#D94E1F);color:#fff;padding:13px 20px;font:700 14.5px/1.2 "Be Vietnam Pro",system-ui,sans-serif;box-shadow:0 12px 28px rgba(232,93,42,.34);cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:transform .2s ease,box-shadow .2s ease}',
       '#cmChefBotLauncher:hover{background:linear-gradient(135deg,#D94E1F,#C2410C);transform:translateY(-2px);box-shadow:0 16px 32px rgba(232,93,42,.42)}',
       '#cmChefBotLauncher.is-hidden{display:none}',
-      '.cmcb-panel{position:fixed;right:24px;bottom:20px;z-index:9999;width:480px;max-width:calc(100vw - 32px);height:min(740px,calc(100vh - 40px));background:#FFF9F2;border:1px solid #E7E5E4;border-radius:20px;box-shadow:0 24px 64px rgba(41,37,36,.22);display:none;overflow:hidden;flex-direction:column;color:#292524;font:400 15.5px/1.7 "Be Vietnam Pro",system-ui,sans-serif;transition:width .22s ease,height .22s ease}',
+      '.cmcb-panel{position:fixed;right:24px;bottom:20px;z-index:9999;width:480px;max-width:calc(100vw - 32px);height:min(740px,calc(100vh - 40px));background:#FFF9F2;border:1px solid #E7E5E4;border-radius:20px;box-shadow:0 24px 64px rgba(41,37,36,.22);display:none;overflow:hidden;flex-direction:column;color:#292524;font:400 15.5px/1.7 "Be Vietnam Pro",system-ui,sans-serif;transition:width .22s ease,height .22s ease;box-sizing:border-box}',
+      '.cmcb-panel *,.cmcb-panel *::before,.cmcb-panel *::after{box-sizing:border-box}',
       '.cmcb-panel.is-open{display:flex}',
       '.cmcb-panel.is-expanded{width:min(780px,92vw);height:min(840px,88vh)}',
       '.cmcb-header{background:linear-gradient(135deg,#292524,#44403C);color:#FFF9F2;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0}',
@@ -127,7 +198,6 @@
       '.cmcb-icon:hover{background:#E85D2A;border-color:#E85D2A}',
       '.cmcb-statusbar{padding:7px 16px;background:#FFFFFF;border-bottom:1px solid #E7E5E4;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0}',
       '.cmcb-status-pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;background:#ECFDF5;color:#2E7D4F;border:1px solid #A7F3D0}',
-      '.cmcb-status-pill.is-ollama{background:#FFFBEB;color:#B45309;border-color:#FCD34D}',
       '.cmcb-status-pill.is-sql{background:#FFF7ED;color:#C2410C;border-color:#FED7AA}',
       '.cmcb-status-db{font-size:11.5px;color:#78716C;font-weight:500}',
       '.cmcb-context{padding:8px 16px;background:#FFF1E6;color:#9A3412;font-size:12.5px;font-weight:600;border-bottom:1px solid #FED7AA;flex-shrink:0}',
@@ -165,30 +235,62 @@
       '.cmcb-card-info{min-width:0;flex:1}',
       '.cmcb-card-title{display:block;font-weight:700;font-size:14px;color:#292524;line-height:1.35}',
       '.cmcb-card-meta{display:block;font-size:12.5px;color:#78716C;margin-top:2px}',
+      '.cmcb-clarify-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}',
+      '.cmcb-clarify-chip{border:1px solid #FDBA74;background:#FFF7ED;color:#C2410C;border-radius:999px;padding:6px 12px;font:600 12.5px/1.3 "Be Vietnam Pro",system-ui,sans-serif;cursor:pointer;transition:all .15s ease}',
+      '.cmcb-clarify-chip:hover{background:#E85D2A;border-color:#E85D2A;color:#FFFFFF}',
       '.cmcb-typing{display:flex;gap:5px;padding:6px 4px}.cmcb-typing i{width:7px;height:7px;background:#E85D2A;border-radius:50%;animation:cmcb-bounce .85s infinite alternate}.cmcb-typing i:nth-child(2){animation-delay:.2s}.cmcb-typing i:nth-child(3){animation-delay:.4s}',
       '@keyframes cmcb-bounce{to{transform:translateY(-5px);opacity:.38}}',
       '.cmcb-prompts{display:flex;gap:8px;overflow-x:auto;overflow-y:hidden;padding:10px 16px;background:#FFF5EB;border-top:1px solid #EFE6DE;scrollbar-width:thin;scrollbar-color:#D6D3D1 transparent;scroll-behavior:smooth;flex-shrink:0}',
       '.cmcb-prompts::-webkit-scrollbar{height:4px}.cmcb-prompts::-webkit-scrollbar-thumb{background:#D6D3D1;border-radius:999px}',
       '.cmcb-prompt{flex:0 0 auto;white-space:nowrap;border:1px solid #E7D5C5;border-radius:999px;background:#FFFFFF;color:#44403C;padding:7px 13px;font:600 12.5px/1.2 "Be Vietnam Pro",system-ui,sans-serif;cursor:pointer;transition:border-color .15s ease,color .15s ease,background-color .15s ease}',
       '.cmcb-prompt:hover{border-color:#E85D2A;color:#E85D2A;background:#FFF7ED}',
-      '.cmcb-form{display:flex;align-items:flex-end;gap:10px;padding:12px 14px;background:#FFFFFF;border-top:1px solid #E7E5E4;flex-shrink:0}',
-      '.cmcb-input{resize:none;min-height:46px;height:46px;max-height:120px;overflow-y:hidden;flex:1;border:1.5px solid #D6D3D1;border-radius:14px;padding:11px 14px;font:400 15px/1.5 "Be Vietnam Pro",system-ui,sans-serif;color:#292524;background:#FFFDFB;outline:0;transition:border-color .15s ease,box-shadow .15s ease}',
+      '.cmcb-form{display:flex;align-items:flex-end;gap:10px;padding:12px 14px;background:#FFFFFF;border-top:1px solid #E7E5E4;flex-shrink:0;max-width:100%}',
+      '.cmcb-input{resize:none;min-height:48px;height:48px;max-height:120px;overflow-y:hidden;flex:1;min-width:0;max-width:100%;border:1.5px solid #D6D3D1;border-radius:14px;padding:11px 14px;font:400 15px/1.45 "Be Vietnam Pro",system-ui,sans-serif;color:#292524;background:#FFFDFB;outline:0;transition:border-color .15s ease,box-shadow .15s ease}',
       '.cmcb-input:focus{border-color:#E85D2A;background:#FFFFFF;box-shadow:0 0 0 3px rgba(232,93,42,.14)}',
       '.cmcb-send{width:46px;height:46px;border:0;border-radius:14px;background:linear-gradient(135deg,#E85D2A,#D94E1F);color:#FFFFFF;cursor:pointer;font-size:18px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;transition:opacity .15s ease,transform .15s ease}',
       '.cmcb-send:hover:not(:disabled){transform:translateY(-1px)}.cmcb-send:disabled{opacity:.5;cursor:wait}',
+      '.cmcb-row.bot.is-error .cmcb-bubble{background:#FEF2F2;border-color:#FECACA;color:#991B1B}',
+      '.cmcb-row.bot.is-error .cmcb-bubble p{color:#991B1B}',
       '.cmcb-empty{color:#44403C;font-size:15px;line-height:1.65;padding:16px 18px;background:#FFFFFF;border:1px solid #E7E5E4;border-radius:16px;max-width:95%;box-shadow:0 2px 8px rgba(41,37,36,.04)}',
-      '@media(max-width:639px){#cmChefBotLauncher{right:14px;bottom:14px;padding:12px 15px}.cmcb-launch-label{display:none}.cmcb-panel,.cmcb-panel.is-expanded{left:8px;right:8px;bottom:8px;width:calc(100vw - 16px);max-width:none;height:86dvh;border-radius:18px}#cmcbExpand{display:none}.cmcb-header{padding:12px 14px}.cmcb-messages{padding:12px}.cmcb-status-db{display:none}}',
+      '@media(max-width:639px){#cmChefBotLauncher{right:14px;bottom:14px;padding:12px 15px}.cmcb-launch-label{display:none}.cmcb-panel,.cmcb-panel.is-expanded{left:8px;right:8px;bottom:8px;width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:min(86dvh,calc(100vh - 16px));border-radius:18px}#cmcbExpand{display:none}.cmcb-header{padding:12px 14px}.cmcb-subtitle{white-space:normal;line-height:1.25;font-size:11.5px}.cmcb-messages{padding:12px}.cmcb-status-db{display:none}.cmcb-form{padding:10px 12px;gap:8px}.cmcb-input{min-height:64px;height:64px;padding:10px 12px;font-size:14px;line-height:1.4}}',
       '@media(prefers-reduced-motion:reduce){.cmcb-messages,.cmcb-prompts{scroll-behavior:auto}.cmcb-typing i,.cmcb-row{animation:none}.cmcb-panel{transition:none}}'
     ].join('\n');
     document.head.appendChild(node);
   }
 
+  function getBaseInputHeight() {
+    return (typeof window !== 'undefined' && window.innerWidth <= 639) ? 64 : 48;
+  }
+
   function autoResizeInput(el) {
     if (!el) return;
-    el.style.height = '46px';
-    var nextH = Math.max(46, Math.min(el.scrollHeight, 120));
+    var baseH = getBaseInputHeight();
+    el.style.height = baseH + 'px';
+    var nextH = Math.max(baseH, Math.min(el.scrollHeight, 120));
     el.style.height = nextH + 'px';
     el.style.overflowY = el.scrollHeight > 120 ? 'auto' : 'hidden';
+  }
+
+  function applyRecipeCountUI(count) {
+    var n = parseInt(count, 10);
+    if (!isFinite(n) || n <= 0) return;
+    state.recipeCount = n;
+    var subEl = document.getElementById('cmcbSubtitle');
+    if (subEl) subEl.textContent = 'Trợ lý Ẩm thực & Dinh dưỡng ' + n + ' món Việt';
+    var dbEl = document.getElementById('cmcbStatusDb');
+    if (dbEl) dbEl.textContent = 'Kho ' + n + ' món MySQL';
+    var emptyCountEl = document.getElementById('cmcbRecipeCountText');
+    if (emptyCountEl) emptyCountEl.textContent = n + ' món ăn chuẩn định lượng & dinh dưỡng';
+  }
+
+  function fetchDynamicRecipeCount() {
+    api('/api/health', { timeoutMs: 8000 }).then(function (data) {
+      var counts = (data && data.counts) || {};
+      var approved = parseInt(counts.approvedRecipes, 10);
+      if (isFinite(approved) && approved > 0) {
+        applyRecipeCountUI(approved);
+      }
+    }).catch(function () {});
   }
 
   function renderQuickPrompts(customSuggestions) {
@@ -219,8 +321,37 @@
     }
   }
 
+  function removeNodeById(id) {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    var el = document.getElementById(id);
+    if (!el) return;
+    if (typeof el.remove === 'function') el.remove();
+    else if (el.parentNode && typeof el.parentNode.removeChild === 'function') el.parentNode.removeChild(el);
+  }
+
+  function detachWindowListeners() {
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+      if (lifecycle.onWindowKeydown) window.removeEventListener('keydown', lifecycle.onWindowKeydown);
+      if (lifecycle.onWindowResize) window.removeEventListener('resize', lifecycle.onWindowResize);
+    }
+    lifecycle.onWindowKeydown = null;
+    lifecycle.onWindowResize = null;
+  }
+
+  function isWidgetMounted() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return Boolean(lifecycle.mounted);
+    return Boolean(lifecycle.mounted && document.getElementById('cmChefBotLauncher') && document.getElementById('cmChefBotPanel'));
+  }
+
   function build() {
-    if (document.getElementById('cmChefBotLauncher')) return;
+    if (typeof document === 'undefined' || !document.body) return false;
+    if (typeof document.getElementById === 'function' && document.getElementById('cmChefBotLauncher') && document.getElementById('cmChefBotPanel')) {
+      lifecycle.mounted = true;
+      return false;
+    }
+    removeNodeById('cmChefBotLauncher');
+    removeNodeById('cmChefBotPanel');
+    detachWindowListeners();
     styles();
     state.recipeId = detectRecipeId();
     var launcher = document.createElement('button');
@@ -248,7 +379,7 @@
           '<div class="cmcb-avatar" aria-hidden="true">🍳</div>' +
           '<div class="cmcb-brand-text">' +
             '<div class="cmcb-title">Đầu bếp CookMate AI</div>' +
-            '<div class="cmcb-subtitle">Trợ lý Ẩm thực &amp; Dinh dưỡng 300 món Việt</div>' +
+            '<div class="cmcb-subtitle" id="cmcbSubtitle">Trợ lý Ẩm thực &amp; Dinh dưỡng CookMate</div>' +
           '</div>' +
         '</div>' +
         '<div class="cmcb-actions">' +
@@ -258,12 +389,12 @@
         '</div>' +
       '</header>' +
       '<div class="cmcb-statusbar" id="cmcbStatusBar">' +
-        '<span class="cmcb-status-pill is-gemini" id="cmcbStatusPill">🟢 Gemini 2.5 Flash · Sẵn sàng</span>' +
-        '<span class="cmcb-status-db">Kho 300 món MySQL</span>' +
+        '<span class="cmcb-status-pill is-gemini" id="cmcbStatusPill">🟢 CookMate AI · Sẵn sàng</span>' +
+        '<span class="cmcb-status-db" id="cmcbStatusDb">Kho món Việt MySQL</span>' +
       '</div>' +
       context +
       '<div class="cmcb-messages" id="cmcbMessages" aria-live="polite">' +
-        '<div class="cmcb-empty">Xin chào! Mình là <strong>Đầu bếp CookMate AI</strong> — đối chiếu trực tiếp từ kho <strong>300 món ăn chuẩn định lượng &amp; dinh dưỡng</strong>. Hãy hỏi mình về nguyên liệu sẵn có, công thức vùng miền hoặc mẹo đứng bếp nhé!</div>' +
+        '<div class="cmcb-empty">Xin chào! Mình là <strong>Đầu bếp CookMate AI</strong> — đối chiếu trực tiếp từ kho <strong id="cmcbRecipeCountText">công thức chuẩn định lượng &amp; dinh dưỡng</strong>. Hãy hỏi mình về nguyên liệu sẵn có, công thức vùng miền hoặc mẹo đứng bếp nhé!</div>' +
       '</div>' +
       '<div class="cmcb-prompts" id="cmcbPrompts"></div>' +
       '<form class="cmcb-form" id="cmcbForm">' +
@@ -303,10 +434,20 @@
       }
     }, { passive: false });
 
-    window.addEventListener('keydown', function (event) {
+    lifecycle.onWindowKeydown = function (event) {
       if (event.key === 'Escape' && state.open) setOpen(false);
-    });
+    };
+    lifecycle.onWindowResize = function () {
+      if (state.open) autoResizeInput(document.getElementById('cmcbInput'));
+    };
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', lifecycle.onWindowKeydown);
+      window.addEventListener('resize', lifecycle.onWindowResize);
+    }
+    lifecycle.mounted = true;
     api('/api/auth/csrf').catch(function () {});
+    fetchDynamicRecipeCount();
+    return true;
   }
 
   function setOpen(value) {
@@ -316,19 +457,23 @@
     if (panel) panel.classList.toggle('is-open', state.open);
     if (launcher) launcher.classList.toggle('is-hidden', state.open);
     if (state.open) {
+      if (!state.recipeCount) fetchDynamicRecipeCount();
       var inp = document.getElementById('cmcbInput');
-      if (inp) inp.focus();
+      if (inp) {
+        autoResizeInput(inp);
+        inp.focus();
+      }
     }
   }
 
   function buildGeminiWarningHtml(diag) {
-    if (!diag || !diag.geminiFailed) return '';
+    if (!diag || (!diag.primaryFailed && !diag.geminiFailed)) return '';
     var attempts = Array.isArray(diag.attemptedModels) ? diag.attemptedModels : [];
     var itemsHtml = attempts.filter(function (a) { return a && a.status === 'failed'; }).map(function (a) {
       var codeTxt = a.httpCode ? ' (HTTP ' + esc(a.httpCode) + ')' : '';
-      return '<li><code>' + esc(a.model || 'gemini') + '</code>' + codeTxt + ': ' + esc(a.reasonVi || 'Không khả dụng') + '</li>';
+      return '<li><code>' + esc(a.model || 'ai') + '</code>' + codeTxt + ': ' + esc(a.reasonVi || 'Không khả dụng') + '</li>';
     }).join('');
-    var summary = diag.userWarningVi || 'Không gọi được API Gemini, hệ thống đã chuyển sang AI dự phòng cục bộ.';
+    var summary = diag.userWarningVi || 'Không gọi được dịch vụ AI chính, hệ thống đã chuyển sang chế độ dự phòng.';
     return '<div class="cmcb-gemini-warning" role="status">' +
       '<strong>⚠️ Thông báo chuyển đổi mô hình AI dự phòng</strong>' +
       (itemsHtml ? '<ul>' + itemsHtml + '</ul>' : '') +
@@ -342,7 +487,8 @@
     if (empty) empty.remove();
 
     var row = document.createElement('div');
-    row.className = 'cmcb-row ' + kind + (kind === 'user' ? ' cm-chat-msg--user' : ' cm-chat-msg--bot');
+    var isErrRow = Boolean(kind === 'bot' && data && data.isError);
+    row.className = 'cmcb-row ' + kind + (kind === 'user' ? ' cm-chat-msg--user' : ' cm-chat-msg--bot') + (isErrRow ? ' is-error' : '');
     var avatar = kind === 'bot' ? '<span class="cmcb-msg-avatar" aria-hidden="true">🍳</span>' : '';
 
     var diag = data && data.aiDiagnostics ? data.aiDiagnostics : null;
@@ -350,7 +496,8 @@
 
     var warningBanner = kind === 'bot' ? buildGeminiWarningHtml(diag) : '';
     var cards = '';
-    if (kind === 'bot' && data && Array.isArray(data.recipes) && data.recipes.length) {
+    var showCards = !(data && data.intentMode === 'COOKING_GUIDANCE');
+    if (kind === 'bot' && showCards && data && Array.isArray(data.recipes) && data.recipes.length) {
       var basePath = (typeof getBasePath === 'function') ? getBasePath() : './';
       cards = '<div class="cmcb-cards">' + data.recipes.map(function (recipe) {
         var imgSrc = (typeof getImageUrl === 'function') ? getImageUrl(recipe.image) : recipe.image;
@@ -367,7 +514,16 @@
       }).join('') + '</div>';
     }
 
-    var notice = (kind === 'bot' && data && data.notice && !(diag && diag.geminiFailed))
+    var clarifyChips = '';
+    if (kind === 'bot' && data && Array.isArray(data.clarificationOptions) && data.clarificationOptions.length) {
+      clarifyChips = '<div class="cmcb-clarify-chips">' + data.clarificationOptions.map(function (opt, idx) {
+        var label = (opt && (opt.label || opt.query)) ? (opt.label || opt.query) : '';
+        var query = (opt && (opt.query || opt.label)) ? (opt.query || opt.label) : '';
+        return '<button type="button" class="cmcb-clarify-chip" data-clarify-query="' + esc(query) + '" data-clarify-idx="' + idx + '">' + esc(label) + '</button>';
+      }).join('') + '</div>';
+    }
+
+    var notice = (kind === 'bot' && data && data.notice && !(diag && (diag.primaryFailed || diag.geminiFailed)))
       ? '<div class="cmcb-notice">' + esc(data.notice) + '</div>'
       : '';
     var feedback = '';
@@ -378,7 +534,16 @@
     }
 
     var bodyHtml = kind === 'bot' ? markdown(text) : '<p>' + esc(text).replace(/\n/g, '<br>') + '</p>';
-    row.innerHTML = avatar + '<div class="cmcb-msg-col">' + warningBanner + '<div class="cmcb-bubble cm-chat-bubble">' + bodyHtml + cards + '</div>' + notice + feedback + '</div>';
+    row.innerHTML = avatar + '<div class="cmcb-msg-col">' + warningBanner + '<div class="cmcb-bubble cm-chat-bubble">' + bodyHtml + clarifyChips + cards + '</div>' + notice + feedback + '</div>';
+
+    if (kind === 'bot' && clarifyChips) {
+      row.querySelectorAll('.cmcb-clarify-chip').forEach(function (chipBtn) {
+        chipBtn.addEventListener('click', function () {
+          var q = chipBtn.getAttribute('data-clarify-query');
+          if (q) sendMessage(q, { clarified: true });
+        });
+      });
+    }
 
     if (kind === 'bot' && data && data.qa_id) {
       var fbWrap = row.querySelector('.cmcb-fb');
@@ -424,18 +589,39 @@
     state.busy = Boolean(value);
     var button = document.getElementById('cmcbSend');
     var input = document.getElementById('cmcbInput');
+    var area = document.getElementById('cmcbMessages');
     if (button) button.disabled = state.busy;
     if (input) input.disabled = state.busy;
+    if (area) area.setAttribute('aria-busy', state.busy ? 'true' : 'false');
     typing(state.busy);
   }
 
-  function ensureSession() {
+  function ensureSession(signal) {
     if (state.sessionId) return Promise.resolve(state.sessionId);
-    return api('/api/auth/csrf').catch(function () { return {}; }).then(function () {
-      return api('/api/chatbot/sessions', { method: 'POST', body: JSON.stringify({ recipe_id: state.recipeId }) });
+    if (signal && signal.aborted) {
+      var abortedErr = new Error('Request aborted');
+      abortedErr.name = 'AbortError';
+      abortedErr.isAborted = true;
+      return Promise.reject(abortedErr);
+    }
+    return api('/api/auth/csrf', { signal: signal }).catch(function (err) {
+      if ((signal && signal.aborted) || (err && err.isAborted)) throw err;
+      return {};
+    }).then(function () {
+      if (signal && signal.aborted) {
+        var abortedErr2 = new Error('Request aborted');
+        abortedErr2.name = 'AbortError';
+        abortedErr2.isAborted = true;
+        throw abortedErr2;
+      }
+      return api('/api/chatbot/sessions', {
+        method: 'POST',
+        signal: signal,
+        body: JSON.stringify({ recipe_id: state.recipeId })
+      });
     }).then(function (data) {
-      state.sessionId = data.session_id;
-      return state.sessionId;
+      if (!signal || !signal.aborted) state.sessionId = data.session_id;
+      return data.session_id;
     });
   }
 
@@ -448,18 +634,43 @@
     sendMessage(text);
   }
 
-  function sendMessage(text) {
+  function sendMessage(text, opts) {
     if (!text || state.busy) return;
+    opts = opts || {};
+    var seq = ++state.requestSeq;
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    state.activeController = controller;
+    var signal = controller ? controller.signal : null;
     appendMessage('user', text);
     setBusy(true);
-    ensureSession().then(function (sessionId) {
-      return api('/api/chatbot', { method: 'POST', body: JSON.stringify({ message: text, session_id: sessionId, recipe_id: state.recipeId }) });
+    ensureSession(signal).then(function (sessionId) {
+      if (seq !== state.requestSeq || (signal && signal.aborted)) {
+        var abortedErr = new Error('Request aborted');
+        abortedErr.name = 'AbortError';
+        abortedErr.isAborted = true;
+        throw abortedErr;
+      }
+      return api('/api/chatbot', {
+        method: 'POST',
+        signal: signal,
+        body: JSON.stringify({
+          message: text,
+          session_id: sessionId,
+          recipe_id: state.recipeId,
+          clarified: Boolean(opts.clarified)
+        })
+      });
     }).then(function (data) {
+      if (seq !== state.requestSeq) return;
       appendMessage('bot', data.reply || 'Mình chưa có câu trả lời phù hợp.', data);
       if (Array.isArray(data.suggestions) && data.suggestions.length) renderQuickPrompts(data.suggestions);
     }).catch(function (error) {
-      appendMessage('bot', error.message || 'Không kết nối được tới CookMate. Hãy kiểm tra Backend rồi thử lại.', error.payload || null);
+      if (seq !== state.requestSeq || (error && error.isAborted)) return;
+      var errPayload = Object.assign({ isError: true }, error.payload || {});
+      appendMessage('bot', error.message || 'Không kết nối được tới CookMate. Hãy kiểm tra Backend rồi thử lại.', errPayload);
     }).finally(function () {
+      if (seq !== state.requestSeq) return;
+      if (state.activeController === controller) state.activeController = null;
       setBusy(false);
       var inp = document.getElementById('cmcbInput');
       if (inp) inp.focus();
@@ -467,26 +678,85 @@
   }
 
   function resetConversation() {
+    state.requestSeq += 1;
+    var active = state.activeController;
+    state.activeController = null;
+    if (active && typeof active.abort === 'function') {
+      try { active.abort(); } catch (e) {}
+    }
+    setBusy(false);
     var old = state.sessionId;
     state.sessionId = '';
     var area = document.getElementById('cmcbMessages');
     if (area) {
-      area.innerHTML = '<div class="cmcb-empty">Đã làm mới cuộc trò chuyện. Hãy hỏi Đầu bếp CookMate AI về món ăn, nguyên liệu hoặc dinh dưỡng nhé!</div>';
+      var countTxt = state.recipeCount ? ('kho <strong>' + state.recipeCount + ' món ăn</strong>, ') : '';
+      area.innerHTML = '<div class="cmcb-empty">Đã làm mới cuộc trò chuyện. Hãy hỏi Đầu bếp CookMate AI về ' + countTxt + 'nguyên liệu hoặc dinh dưỡng nhé!</div>';
     }
     updateStatusBar(null);
     renderQuickPrompts();
     if (old) api('/api/chatbot/sessions/' + encodeURIComponent(old), { method: 'DELETE' }).catch(function () {});
   }
 
+  function initWidget() {
+    if (isWidgetMounted()) return false;
+    if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+      if (document.getElementById('cmChefBotLauncher') && document.getElementById('cmChefBotPanel')) {
+        lifecycle.mounted = true;
+        return false;
+      }
+    }
+    var built = build();
+    if (!built) return false;
+    lifecycle.initCount += 1;
+    return true;
+  }
+
+  function destroyWidget() {
+    state.requestSeq += 1;
+    var active = state.activeController;
+    state.activeController = null;
+    if (active && typeof active.abort === 'function') {
+      try { active.abort(); } catch (e) {}
+    }
+    state.busy = false;
+    state.open = false;
+    state.expanded = false;
+    detachWindowListeners();
+    if (lifecycle.onDomContentLoaded && typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('DOMContentLoaded', lifecycle.onDomContentLoaded);
+    }
+    lifecycle.onDomContentLoaded = null;
+    removeNodeById('cmChefBotLauncher');
+    removeNodeById('cmChefBotPanel');
+    removeNodeById('cmChefBotStyles');
+    lifecycle.mounted = false;
+    return true;
+  }
+
   window.CookMateChefBot = {
+    init: initWidget,
+    destroy: destroyWidget,
+    unmount: destroyWidget,
+    getInitCount: function () { return lifecycle.initCount; },
+    isMounted: isWidgetMounted,
     open: function () { setOpen(true); },
     close: function () { setOpen(false); },
     toggleExpand: toggleExpanded,
+    reset: resetConversation,
     renderDiagnosticMessage: function (replyText, diagObj) {
       return appendMessage('bot', replyText, { aiDiagnostics: diagObj });
     }
   };
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', build);
-  else build();
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading' && typeof document.addEventListener === 'function') {
+      lifecycle.onDomContentLoaded = function () {
+        lifecycle.onDomContentLoaded = null;
+        initWidget();
+      };
+      document.addEventListener('DOMContentLoaded', lifecycle.onDomContentLoaded);
+    } else {
+      initWidget();
+    }
+  }
 })();

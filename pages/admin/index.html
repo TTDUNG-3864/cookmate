@@ -89,6 +89,10 @@
             <i class="fa-solid fa-carrot"></i>
             <span>Quản lý Nguyên liệu</span>
           </a>
+          <a href="translations.html" class="admin-sidebar__link" data-tooltip="Quản lý bản dịch" title="Quản lý bản dịch">
+            <i class="fa-solid fa-language"></i>
+            <span>Quản lý bản dịch</span>
+          </a>
         </div>
 
         <div class="admin-sidebar__section">
@@ -105,7 +109,7 @@
 
         <div class="admin-sidebar__section">
           <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
-          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" data-action="logout" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span>Đăng xuất</span>
           </button>
@@ -137,10 +141,10 @@
         <div class="admin-header__actions">
           <a href="recipe-form.html" class="btn btn-primary btn-sm btn-admin-post" aria-label="Đăng món mới">
             <i class="fa-solid fa-plus"></i>
-            <span class="btn-text-full">Đăng món mới (Admin)</span>
+            <span class="btn-text-full">Đăng món mới</span>
             <span class="btn-text-mobile">Đăng món mới</span>
           </a>
-          <button class="btn btn-ghost btn-sm" onclick="handleLogout()" title="Đăng xuất" aria-label="Đăng xuất">
+          <button class="btn btn-ghost btn-sm" data-action="logout" title="Đăng xuất" aria-label="Đăng xuất">
             <i class="fa-solid fa-right-from-bracket"></i>
           </button>
         </div>
@@ -230,7 +234,7 @@
         </div>
 
         <!-- 2 Columns Grid: Recent Recipes & Recent Comments -->
-        <div class="grid grid-2 gap-6">
+        <div class="dashboard-grid--equal gap-6">
           
           <!-- Recent Recipes -->
           <div class="admin-card">
@@ -242,7 +246,7 @@
             </div>
             <div class="admin-card__body admin-card__body--flush">
               <div class="table-responsive">
-                <table class="data-table">
+                <table class="data-table data-table--dashboard-compact">
                   <thead>
                     <tr>
                       <th>Ảnh</th>
@@ -354,10 +358,12 @@
       }
 
       tbody.innerHTML = pending.slice(0, 5).map(function(r) {
+        var fallbackImg = '../../assets/images/placeholders/recipe-placeholder.svg';
+        var imgSrc = typeof getImageUrl === 'function' ? getImageUrl(r.image || r.imageUrl, fallbackImg) : (r.image || r.imageUrl || fallbackImg);
         return `
           <tr>
             <td>
-              <img src="${r.image || r.imageUrl || '../../assets/images/placeholders/recipe-placeholder.svg'}" alt="" style="width: 40px; height: 40px; border-radius: 8px; object-fit: cover;" onerror="handleImageError(this)">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(r.title || r.name || '')}" style="width: 40px; height: 40px; border-radius: 8px; object-fit: cover;" data-img-fallback="placeholder">
             </td>
             <td>
               <div class="font-bold text-sm text-primary">${escapeHtml(r.title || r.name)}</div>
@@ -384,10 +390,12 @@
       }).slice(0, 5);
 
       tbody.innerHTML = sorted.map(function(r) {
+        var fallbackImg = '../../assets/images/placeholders/recipe-placeholder.svg';
+        var imgSrc = typeof getImageUrl === 'function' ? getImageUrl(r.image || r.imageUrl, fallbackImg) : (r.image || r.imageUrl || fallbackImg);
         return `
           <tr>
             <td>
-              <img src="${r.image}" alt="" style="width: 44px; height: 44px; border-radius: 8px; object-fit: cover;" onerror="handleImageError(this)">
+              <img src="${escapeHtml(imgSrc)}" alt="${escapeHtml(r.title || '')}" style="width: 44px; height: 44px; border-radius: 8px; object-fit: cover;" data-img-fallback="placeholder">
             </td>
             <td>
               <a href="../recipe-detail.html?id=${r.id}" class="font-bold text-sm text-primary" target="_blank">
@@ -410,40 +418,75 @@
       }).join('');
     }
 
-    function renderRecentComments() {
-      var container = document.getElementById('recentCommentsList');
-      if (!container) return;
+    function _recentCommentStatusBadge(status) {
+      var st = String(status || 'APPROVED').toUpperCase();
+      var map = {
+        PENDING_REVIEW: { cls: 'cm-mod-badge--pending', label: 'Chờ duyệt' },
+        FLAGGED_REVIEW: { cls: 'cm-mod-badge--flagged', label: 'Cần kiểm tra' },
+        BLOCKED: { cls: 'cm-mod-badge--blocked', label: 'Bị chặn' },
+        EDIT_REQUESTED: { cls: 'cm-mod-badge--edit', label: 'Yêu cầu sửa' },
+        APPROVED: { cls: 'cm-mod-badge--approved', label: 'Đã duyệt' },
+        REJECTED: { cls: 'cm-mod-badge--rejected', label: 'Từ chối' },
+        HIDDEN: { cls: 'cm-mod-badge--hidden', label: 'Đã ẩn' }
+      };
+      var cfg = map[st] || { cls: 'cm-mod-badge--pending', label: st };
+      return '<span class="cm-mod-badge ' + cfg.cls + '" style="font-size:10px;padding:1px 6px;">' + escapeHtml(cfg.label) + '</span>';
+    }
 
-      var comments = CookMateStorage.getAllComments();
-      var sorted = comments.slice().sort(function(a, b) {
-        return new Date(b.createdAt) - new Date(a.createdAt);
-      }).slice(0, 5);
-
-      if (sorted.length === 0) {
+    function _renderRecentCommentItems(container, list, recipes) {
+      if (!list || list.length === 0) {
         container.innerHTML = '<p class="text-secondary text-sm text-center py-4">Chưa có bình luận nào</p>';
         return;
       }
-
-      var recipes = CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true);
-
-      container.innerHTML = sorted.map(function(c) {
-        var recipe = recipes.find(function(r) { return r.id === c.recipeId; });
+      container.innerHTML = list.map(function(c) {
+        var recipe = recipes.find(function(r) { return String(r.id) === String(c.recipeId); });
+        var recipeTitle = c.recipeTitle || (recipe ? recipe.title : '');
         return `
           <div class="p-3 mb-2 rounded border border-light flex gap-3 items-start">
-            <div class="user-avatar" style="width: 32px; height: 32px; font-size: 13px;">
-              ${(c.userName || 'U').charAt(0).toUpperCase()}
+            <div class="user-avatar" style="width: 32px; height: 32px; font-size: 13px; flex-shrink: 0;">
+              ${escapeHtml((c.userName || 'U').charAt(0).toUpperCase())}
             </div>
             <div class="flex-1 min-w-0">
-              <div class="flex-between text-xs mb-1">
-                <strong class="text-primary">${escapeHtml(c.userName || 'Ẩn danh')}</strong>
+              <div class="flex-between text-xs mb-1 gap-2 flex-wrap">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <strong class="text-primary">${escapeHtml(c.userName || 'Ẩn danh')}</strong>
+                  ${_recentCommentStatusBadge(c.status)}
+                </div>
                 <span class="text-secondary">${timeAgo(c.createdAt)}</span>
               </div>
               <p class="text-xs text-secondary truncate mb-1">"${escapeHtml(c.content)}"</p>
-              ${recipe ? `<span class="text-xs text-secondary">Món: <strong>${escapeHtml(recipe.title)}</strong></span>` : ''}
+              ${recipeTitle ? `<span class="text-xs text-secondary">Món: <strong>${escapeHtml(recipeTitle)}</strong></span>` : ''}
             </div>
           </div>
         `;
       }).join('');
+    }
+
+    function renderRecentComments() {
+      var container = document.getElementById('recentCommentsList');
+      if (!container) return;
+
+      var recipes = CookMateStorage.getAllRecipesRaw ? CookMateStorage.getAllRecipesRaw() : CookMateStorage.getAllRecipes(true);
+      var fallbackRender = function() {
+        var comments = CookMateStorage.getAllComments();
+        var sorted = comments.slice().sort(function(a, b) {
+          return new Date(b.createdAt) - new Date(a.createdAt);
+        }).slice(0, 5);
+        _renderRecentCommentItems(container, sorted, recipes);
+      };
+
+      if (typeof CookMateStorage.getAdminComments === 'function') {
+        CookMateStorage.getAdminComments({ limit: 5, page: 1 }).then(function(data) {
+          var rows = (data && Array.isArray(data.comments)) ? data.comments : (data && Array.isArray(data.items) ? data.items : null);
+          if (rows) {
+            _renderRecentCommentItems(container, rows.slice(0, 5), recipes);
+          } else {
+            fallbackRender();
+          }
+        }).catch(fallbackRender);
+      } else {
+        fallbackRender();
+      }
     }
   </script>
 </body>

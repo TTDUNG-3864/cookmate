@@ -329,9 +329,17 @@
       document.getElementById('addIngredientBtn').addEventListener('click', function() {
         addIngredientRow();
       });
+      document.getElementById('ingredientsList').addEventListener('click', function(ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-form-remove="ingredient"]') : null;
+        if (btn) removeIngredientRow(btn);
+      });
 
       document.getElementById('addStepBtn').addEventListener('click', function() {
         addStepRow();
+      });
+      document.getElementById('stepsList').addEventListener('click', function(ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-form-remove="step"]') : null;
+        if (btn) removeStepRow(btn);
       });
 
       document.getElementById('recipeForm').addEventListener('submit', function(e) {
@@ -534,11 +542,11 @@
         : ((data.quantity !== undefined && data.quantity !== null && data.quantity !== '') ? data.quantity : '');
       row.innerHTML =
         '<div class="dynamic-row-fields">' +
-          '<input type="text" class="form-input ingredient-name" placeholder="Tên nguyên liệu" value="' + escapeAttr(String(data.name || data.ingredient_name || '')) + '">' +
+          '<input type="text" class="form-input ingredient-name" placeholder="Nhập hoặc chọn nguyên liệu..." value="' + escapeAttr(String(data.name || data.ingredient_name || '')) + '">' +
           '<input type="number" class="form-input ingredient-amount" placeholder="Số lượng" min="0" step="any" value="' + escapeAttr(String(rawAmt)) + '">' +
           '<input type="text" class="form-input ingredient-unit" placeholder="Đơn vị (g, kg, ml, l)" value="' + escapeAttr(String(data.unit || '')) + '">' +
         '</div>' +
-        '<button type="button" class="btn btn-icon btn-danger-icon dynamic-row-delete" title="Xóa nguyên liệu" onclick="removeIngredientRow(this)">' +
+        '<button type="button" class="btn btn-icon btn-danger-icon dynamic-row-delete" title="Xóa nguyên liệu" data-form-remove="ingredient">' +
           '<i class="fas fa-trash"></i>' +
         '</button>';
       container.appendChild(row);
@@ -574,7 +582,7 @@
       row.innerHTML =
         '<div class="step-card__header">' +
           '<span class="step-card__badge"><i class="fa-solid fa-list-check"></i> Bước ' + stepNum + '</span>' +
-          '<button type="button" class="btn btn-icon btn-danger-icon dynamic-row-delete" title="Xóa bước" onclick="removeStepRow(this)">' +
+          '<button type="button" class="btn btn-icon btn-danger-icon dynamic-row-delete" title="Xóa bước" data-form-remove="step">' +
             '<i class="fa-solid fa-trash"></i>' +
           '</button>' +
         '</div>' +
@@ -868,7 +876,6 @@
         authorId: currentUser.id,
         authorName: currentUser.name,
         views: 0,
-        rating: 5.0,
         isNew: true
       };
 

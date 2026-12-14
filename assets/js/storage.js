@@ -5,7 +5,7 @@ var CookMateStorage = (function () {
   var API_BASE = String(window.COOKMATE_API_BASE_URL || '').replace(/\/$/, '');
   var state = {
     online: false, user: null, csrfToken: '', recipes: [], myRecipes: [], pendingRecipes: [], adminRecipes: [],
-    categories: [], ingredients: [], comments: [], users: [], favorites: [], statistics: {}
+    categories: [], ingredients: [], comments: [], myComments: [], users: [], favorites: [], statistics: {}
   };
   var UI_KEYS = { THEME: 'cookmate_theme' };
 
@@ -48,9 +48,15 @@ var CookMateStorage = (function () {
   }
 
   function request(method, path, body, options) {
+    if (typeof method === 'string' && method.charAt(0) === '/' && (path == null || typeof path === 'object')) {
+      options = path || {};
+      path = method;
+      method = String(options.method || 'GET').toUpperCase();
+      body = options.body;
+    }
     options = options || {};
-    var timeoutMs = (typeof options.timeoutMs === 'number' && options.timeoutMs > 0) ? options.timeoutMs : 15000;
-    var suppressOfflineNotice = Boolean(options.suppressOfflineNotice);
+    var timeoutMs = (typeof options.timeoutMs === 'number' && options.timeoutMs > 0) ? Number(options.timeoutMs) : 15000;
+    var suppressOfflineNotice = Boolean(options.skipOfflineNotice || options.suppressOfflineNotice);
     if (!isHttpMode()) return Promise.reject(new Error('CookMate requires the Flask backend for account and data changes.'));
     var csrfTimeout = createTimeoutSignal(Math.min(timeoutMs, 10000));
     var tokenPromise = state.csrfToken ? Promise.resolve(state.csrfToken) : fetch(API_BASE + '/api/auth/csrf', {
@@ -99,6 +105,27 @@ var CookMateStorage = (function () {
       }
       throw error;
     });
+  }
+
+  function buildQueryString(params) {
+    if (!params || typeof params !== 'object') return '';
+    var search = new URLSearchParams();
+    Object.keys(params).forEach(function (key) {
+      var val = params[key];
+      if (val === undefined || val === null || val === '') return;
+      if (Array.isArray(val)) {
+        if (val.length === 0) return;
+        val.forEach(function (item) {
+          if (item !== undefined && item !== null && item !== '') {
+            search.append(key, String(item));
+          }
+        });
+      } else {
+        search.set(key, String(val));
+      }
+    });
+    var str = search.toString();
+    return str ? '?' + str : '';
   }
 
   function sanitizeIngredientPayloadList(list) {
@@ -425,7 +452,7 @@ var CookMateStorage = (function () {
       state.online = false;
       state.user = null;
       state.recipes = []; state.myRecipes = []; state.pendingRecipes = []; state.adminRecipes = []; state.categories = []; state.ingredients = [];
-      state.comments = []; state.users = []; state.favorites = [];
+      state.comments = []; state.myComments = []; state.users = []; state.favorites = [];
       notify('cookmate:backend-unavailable', { message: 'CookMate Backend/MySQL is unavailable. No changes will be saved.' });
       return false;
     });
@@ -493,7 +520,7 @@ var CookMateStorage = (function () {
     },
     getCurrentUser: function(){return state.user;},
     setCurrentUser: function(user){state.user=user||null;notify('cookmate:auth-changed',{});return true;},
-    clearCurrentUser: function(){state.user=null;state.favorites=[];request('POST','/api/auth/logout',{}).catch(function(){});notify('cookmate:auth-changed',{});},
+    clearCurrentUser: function(){state.user=null;state.favorites=[];state.myComments=[];request('POST','/api/auth/logout',{}).catch(function(){});notify('cookmate:auth-changed',{});},
     getAdminSession: function(){return state.user&&state.user.role==='admin'?state.user:null;},
     setAdminSession: function(){return false;},
     clearAdminSession: function(){},
@@ -513,7 +540,7 @@ var CookMateStorage = (function () {
         return data;
       });
     },
-    logout: function(){return request('POST','/api/auth/logout',{}).then(function(data){state.user=null;state.favorites=[];notify('cookmate:auth-changed',{});return data;});},
+    logout: function(){return request('POST','/api/auth/logout',{}).then(function(data){state.user=null;state.favorites=[];state.myComments=[];notify('cookmate:auth-changed',{});return data;});},
     requestPasswordResetOtp: function(email){return request('POST','/api/auth/forgot-password',{email:email});},
     verifyPasswordResetOtp: function(email,otp){return request('POST','/api/auth/verify-otp',{email:email,otp:otp});},
     resendPasswordResetOtp: function(email){return request('POST','/api/auth/resend-otp',{email:email});},
@@ -585,6 +612,9 @@ var CookMateStorage = (function () {
         state.recipes=state.recipes.filter(function(item){return String(item.id)!==String(id);});
         state.pendingRecipes=state.pendingRecipes.filter(function(item){return String(item.id)!==String(id);});
         state.adminRecipes=state.adminRecipes.filter(function(item){return String(item.id)!==String(id);});
+        state.favorites=state.favorites.filter(function(favId){return String(favId)!==String(id);});
+        state.comments=state.comments.filter(function(c){return String(c.recipeId)!==String(id);});
+        state.myComments=state.myComments.filter(function(c){return String(c.recipeId)!==String(id);});
         notify('cookmate:data-ready',{});return data;
       });
     },
@@ -594,6 +624,9 @@ var CookMateStorage = (function () {
         state.recipes=state.recipes.filter(function(item){return String(item.id)!==String(id);});
         state.pendingRecipes=state.pendingRecipes.filter(function(item){return String(item.id)!==String(id);});
         state.adminRecipes=state.adminRecipes.filter(function(item){return String(item.id)!==String(id);});
+        state.favorites=state.favorites.filter(function(favId){return String(favId)!==String(id);});
+        state.comments=state.comments.filter(function(c){return String(c.recipeId)!==String(id);});
+        state.myComments=state.myComments.filter(function(c){return String(c.recipeId)!==String(id);});
         if(state.statistics&&typeof state.statistics.totalRecipes==='number'&&state.statistics.totalRecipes>0){
           state.statistics.totalRecipes-=1;
         }
@@ -653,18 +686,193 @@ var CookMateStorage = (function () {
         return recipe;
       });
     },
+    fetchRelatedRecipes: function(recipeId,limit){
+      var safeLimit=limit||4;
+      return request(
+        'GET',
+        '/api/recipes/'+encodeURIComponent(recipeId)+'/related?limit='+encodeURIComponent(safeLimit),
+        null,
+        {suppressOfflineNotice:true,skipOfflineNotice:true}
+      );
+    },
+    rateRecipe: function(recipeId,rating){
+      if(!state.user)return Promise.reject(new Error('Vui lòng đăng nhập để đánh giá công thức.'));
+      return request('POST','/api/recipes/'+encodeURIComponent(recipeId)+'/rating',{rating:Number(rating)}).then(function(data){
+        var patch=function(item){
+          if(!item||String(item.id)!==String(recipeId))return item;
+          return Object.assign({},item,{
+            rating:Number(data.rating!=null?data.rating:0),
+            reviewCount:Number(data.reviewCount!=null?data.reviewCount:(data.ratingCount!=null?data.ratingCount:0)),
+            ratingCount:Number(data.ratingCount!=null?data.ratingCount:(data.reviewCount!=null?data.reviewCount:0)),
+            userRating:data.userRating!=null?Number(data.userRating):Number(rating)
+          });
+        };
+        state.recipes=state.recipes.map(patch);
+        state.myRecipes=state.myRecipes.map(patch);
+        state.adminRecipes=state.adminRecipes.map(patch);
+        notify('cookmate:data-ready',{});
+        return data;
+      });
+    },
     getStatistics: function(){return Object.assign({},state.statistics);},
+    fetchAdminStatisticsTrends: function(params){
+      var qs=[];params=params||{};
+      if(params.granularity)qs.push('granularity='+encodeURIComponent(params.granularity));
+      if(params.startDate)qs.push('startDate='+encodeURIComponent(params.startDate));
+      if(params.endDate)qs.push('endDate='+encodeURIComponent(params.endDate));
+      return request('GET','/api/admin/statistics/trends'+(qs.length?'?'+qs.join('&'):''));
+    },
     submitChatbotFeedback: function(qaId,rating,sessionId){
       return request('POST','/api/chatbot/feedback',{qa_id:Number(qaId),rating:Number(rating),session_id:sessionId||''});
     },
     getCategoryById: function(id){return this.getAllCategories().find(function(c){return String(c.id)===String(id)||c.slug===id;});},
     updateUser: function(updatedUser){return request('PUT','/api/users/profile',updatedUser).then(function(data){state.user=data.user;notify('cookmate:auth-changed',{});return data.user;});},
     setUserStatus: function(userId,status){return request('PUT','/api/admin/users/'+encodeURIComponent(userId)+'/status',{status:status}).then(function(data){state.users=state.users.map(function(u){return String(u.id)===String(userId)?data.user:u;});return data.user;});},
-    getUserComments: function(){return state.comments.filter(function(c){return state.user&&String(c.userId)===String(state.user.id);});},
+    getUserComments: function(){
+      if(state.myComments&&state.myComments.length)return state.myComments.slice();
+      return state.comments.filter(function(c){return state.user&&String(c.userId)===String(state.user.id);});
+    },
+    getMyComments: function(){return state.myComments.slice();},
     getDeletedCommentIds: function(){return [];},
-    addComment: function(recipeId,content,rating){return request('POST','/api/recipes/'+encodeURIComponent(recipeId)+'/comments',{comment:content,rating:rating||5}).then(function(data){state.comments.unshift(data.comment);return data.comment;});},
-    deleteComment: function(commentId){return request('DELETE','/api/comments/'+encodeURIComponent(commentId),{}).then(function(data){state.comments=state.comments.filter(function(c){return String(c.id)!==String(commentId);});return data;});},
+    fetchRecipeComments: function(recipeId){
+      var rid=String(recipeId);
+      return request('GET','/api/recipes/'+encodeURIComponent(recipeId)+'/comments').then(function(data){
+        data=data||{};
+        var publicList=Array.isArray(data.comments)?data.comments.filter(function(c){
+          return c&&(!c.status||String(c.status).toUpperCase()==='APPROVED');
+        }):[];
+        state.comments=publicList.concat(state.comments.filter(function(c){return String(c.recipeId)!==rid;}));
+        var myList=Array.isArray(data.myComments)?data.myComments:[];
+        if(state.user&&Array.isArray(data.myComments)){
+          state.myComments=myList.concat(state.myComments.filter(function(c){return String(c.recipeId)!==rid;}));
+        }
+        return {
+          comments:publicList,
+          total:Number(data.total!=null?data.total:publicList.length),
+          myComments:myList
+        };
+      });
+    },
+    fetchMyComments: function(){
+      if(!state.user)return Promise.resolve({comments:[],total:0});
+      return request('GET','/api/comments/my').then(function(data){
+        data=data||{};
+        var list=Array.isArray(data.comments)?data.comments:[];
+        state.myComments=list;
+        return {
+          comments:list.slice(),
+          total:Number(data.total!=null?data.total:list.length)
+        };
+      });
+    },
+    addComment: function(recipeId,content){
+      return request('POST','/api/recipes/'+encodeURIComponent(recipeId)+'/comments',{comment:content},{timeoutMs:25000}).then(function(data){
+        data=data||{};
+        var c=data.comment||null;
+        if(c){
+          var st=String(c.status||data.moderationStatus||'PENDING_REVIEW').toUpperCase();
+          if(st==='APPROVED'){
+            state.comments.unshift(c);
+          }
+          state.myComments=[c].concat(state.myComments.filter(function(item){return String(item.id)!==String(c.id);}));
+          return Object.assign({},c,{
+            moderationStatus:data.moderationStatus||st,
+            message:data.message||c.userStatusMessage||''
+          });
+        }
+        return data;
+      });
+    },
+    updateComment: function(commentId,content,recipeId){
+      var path='/api/comments/'+encodeURIComponent(commentId);
+      return request('PUT',path,{comment:content},{timeoutMs:25000}).then(function(data){
+        data=data||{};
+        var cid=String(commentId);
+        state.comments=state.comments.filter(function(c){return String(c.id)!==cid;});
+        var c=data.comment||null;
+        if(c){
+          var st=String(c.status||data.moderationStatus||'PENDING_REVIEW').toUpperCase();
+          if(st==='APPROVED'){
+            state.comments.unshift(c);
+          }
+          var exists=state.myComments.some(function(item){return String(item.id)===cid;});
+          state.myComments=exists
+            ? state.myComments.map(function(item){return String(item.id)===cid?c:item;})
+            : [c].concat(state.myComments);
+          return Object.assign({},c,{
+            moderationStatus:data.moderationStatus||st,
+            message:data.message||c.userStatusMessage||''
+          });
+        }
+        return data;
+      });
+    },
+    deleteComment: function(commentId){
+      return request('DELETE','/api/comments/'+encodeURIComponent(commentId),{}).then(function(data){
+        var cid=String(commentId);
+        state.comments=state.comments.filter(function(c){return String(c.id)!==cid;});
+        state.myComments=state.myComments.filter(function(c){return String(c.id)!==cid;});
+        return data;
+      });
+    },
     getCommentsForRecipe: function(recipeId){return state.comments.filter(function(c){return String(c.recipeId)===String(recipeId);});},
+    getMyCommentsForRecipe: function(recipeId){return state.myComments.filter(function(c){return String(c.recipeId)===String(recipeId);});},
+    getAdminCommentStats: function(){
+      return request('GET','/api/admin/comments/stats');
+    },
+    getAdminComments: function(filters){
+      return request('GET','/api/admin/comments'+buildQueryString(filters));
+    },
+    getAdminCommentDetail: function(commentId){
+      return request('GET','/api/admin/comments/'+encodeURIComponent(commentId));
+    },
+    getAdminCommentHistory: function(commentId){
+      return request('GET','/api/admin/comments/'+encodeURIComponent(commentId)+'/history');
+    },
+    approveAdminComment: function(commentId,reason){
+      return request('POST','/api/admin/comments/'+encodeURIComponent(commentId)+'/approve',{reason:reason||''}).then(function(data){
+        if(data&&data.comment&&String(data.comment.status||'').toUpperCase()==='APPROVED'){
+          var cid=String(commentId);
+          var exists=state.comments.some(function(c){return String(c.id)===cid;});
+          state.comments=exists?state.comments.map(function(c){return String(c.id)===cid?data.comment:c;}):[data.comment].concat(state.comments);
+        }
+        return data;
+      });
+    },
+    rejectAdminComment: function(commentId,reason){
+      return request('POST','/api/admin/comments/'+encodeURIComponent(commentId)+'/reject',{reason:reason||''}).then(function(data){
+        state.comments=state.comments.filter(function(c){return String(c.id)!==String(commentId);});
+        return data;
+      });
+    },
+    requestEditAdminComment: function(commentId,reason){
+      return request('POST','/api/admin/comments/'+encodeURIComponent(commentId)+'/request-edit',{reason:reason||''}).then(function(data){
+        state.comments=state.comments.filter(function(c){return String(c.id)!==String(commentId);});
+        return data;
+      });
+    },
+    hideAdminComment: function(commentId,reason){
+      return request('POST','/api/admin/comments/'+encodeURIComponent(commentId)+'/hide',{reason:reason||''}).then(function(data){
+        state.comments=state.comments.filter(function(c){return String(c.id)!==String(commentId);});
+        return data;
+      });
+    },
+    restoreAdminComment: function(commentId,reason){
+      return request('POST','/api/admin/comments/'+encodeURIComponent(commentId)+'/restore',{reason:reason||''}).then(function(data){
+        if(data&&data.comment&&String(data.comment.status||'').toUpperCase()==='APPROVED'){
+          var cid=String(commentId);
+          var exists=state.comments.some(function(c){return String(c.id)===cid;});
+          state.comments=exists?state.comments.map(function(c){return String(c.id)===cid?data.comment:c;}):[data.comment].concat(state.comments);
+        }
+        return data;
+      });
+    },
+    bulkAdminComments: function(payload){
+      return request('POST','/api/admin/comments/bulk-action',payload||{});
+    },
+    getAdminUserDetail: function(userId){
+      return request('GET','/api/admin/users/'+encodeURIComponent(userId));
+    },
     getRegisteredUsers: function(){return state.users.slice();},
     getAllUsers: function(){return state.user&&state.user.role==='admin'?state.users.slice():[];},
     registerUser: function(userData){
@@ -686,26 +894,26 @@ var CookMateStorage = (function () {
     resetAll: function(){return Promise.reject(new Error('Reset dữ liệu đã bị tắt để bảo vệ database.'));},
     estimateNutrition: function(ingredients,servings){
       var list=sanitizeIngredientPayloadList(Array.isArray(ingredients)?ingredients:[]);
-      return request('POST','/api/nutrition/estimate',{ingredients:list,servings:servings||2},{suppressOfflineNotice:true}).then(function(data){
+      return request('POST','/api/nutrition/estimate',{ingredients:list,servings:servings||2},{suppressOfflineNotice:true,skipOfflineNotice:true}).then(function(data){
         return data&&data.nutrition!==undefined?data.nutrition:data;
       });
     },
     estimateNutritionDetail: function(ingredients,servings){
       var list=sanitizeIngredientPayloadList(Array.isArray(ingredients)?ingredients:[]);
-      return request('POST','/api/nutrition/estimate',{ingredients:list,servings:servings||2},{suppressOfflineNotice:true});
+      return request('POST','/api/nutrition/estimate',{ingredients:list,servings:servings||2},{suppressOfflineNotice:true,skipOfflineNotice:true});
     },
     searchIngredients: function(query,limit){
       var params=[];
       if(query!==undefined&&query!==null) params.push('q='+encodeURIComponent(String(query)));
       if(limit) params.push('limit='+encodeURIComponent(String(limit)));
-      return request('GET','/api/ingredients/search'+(params.length?'?'+params.join('&'):''),null,{suppressOfflineNotice:true});
+      return request('GET','/api/ingredients/search'+(params.length?'?'+params.join('&'):''),null,{suppressOfflineNotice:true,skipOfflineNotice:true});
     },
     lookupIngredient: function(name,unit,forceRetry){
       return request('POST','/api/ingredients/lookup',{
         name:String(name||''),
         unit:unit||'',
         forceRetry:Boolean(forceRetry)
-      },{timeoutMs:25000,suppressOfflineNotice:true});
+      },{timeoutMs:25000,suppressOfflineNotice:true,skipOfflineNotice:true});
     },
     getAdminIngredients: function(filter,query){
       var params=[];
@@ -740,7 +948,7 @@ var CookMateStorage = (function () {
       });
     },
     retryIngredientLookup: function(ingredientId){
-      return request('POST','/api/admin/ingredients/'+encodeURIComponent(ingredientId)+'/retry-lookup',{},{timeoutMs:25000,suppressOfflineNotice:true}).then(function(data){
+      return request('POST','/api/admin/ingredients/'+encodeURIComponent(ingredientId)+'/retry-lookup',{},{timeoutMs:25000,suppressOfflineNotice:true,skipOfflineNotice:true}).then(function(data){
         return store.refreshCatalogAndRecipes().catch(function(){}).then(function(){return data;});
       });
     },
@@ -793,6 +1001,114 @@ var CookMateStorage = (function () {
           adminRecipes:state.adminRecipes.slice(),
           pendingRecipes:state.pendingRecipes.slice()
         };
+      });
+    },
+    searchRecipes: function(params){
+      return request('GET','/api/recipes/search'+buildQueryString(params));
+    },
+    autocompleteSearch: function(query,limit,type){
+      return request('GET','/api/recipes/autocomplete'+buildQueryString({
+        q:query||'',
+        limit:limit||8,
+        type:type||undefined
+      }));
+    },
+    refreshRecipes: function(){
+      if(!isHttpMode()) return Promise.resolve(this.getAllRecipes());
+      return request('GET','/api/bootstrap').then(function(payload){
+        payload=payload||{};
+        state.recipes=payload.recipes||[];
+        state.categories=payload.categories||state.categories;
+        state.ingredients=payload.ingredients||state.ingredients;
+        state.comments=payload.comments||state.comments;
+        state.statistics=payload.statistics||state.statistics;
+        var tasks=[];
+        if(state.user){
+          tasks.push(request('GET','/api/recipes/my').then(function(data){state.myRecipes=data.recipes||[];}).catch(function(){}));
+        }
+        if(state.user&&state.user.role==='admin'){
+          tasks.push(loadAdminData());
+        }
+        return Promise.all(tasks).then(function(){
+          notify('cookmate:data-ready',{});
+          return state.recipes.slice();
+        });
+      });
+    },
+    invalidateRecipeCaches: function(){
+      return this.refreshRecipes();
+    },
+    getTranslationStats: function(){
+      return request('GET','/api/admin/translations/stats');
+    },
+    listTranslations: function(params){
+      return request('GET','/api/admin/translations'+buildQueryString(params));
+    },
+    getTranslationDetail: function(transType,transId){
+      return request('GET','/api/admin/translations/'+encodeURIComponent(transType)+'/'+encodeURIComponent(transId));
+    },
+    createTranslation: function(payload){
+      return request('POST','/api/admin/translations',payload||{});
+    },
+    updateTranslation: function(transType,transId,payload){
+      return request('PUT','/api/admin/translations/'+encodeURIComponent(transType)+'/'+encodeURIComponent(transId),payload||{});
+    },
+    approveTranslation: function(transType,transId){
+      return request('POST','/api/admin/translations/'+encodeURIComponent(transType)+'/'+encodeURIComponent(transId)+'/approve',{});
+    },
+    rejectTranslation: function(transType,transId,reason){
+      return request('POST','/api/admin/translations/'+encodeURIComponent(transType)+'/'+encodeURIComponent(transId)+'/reject',{reason:reason||''});
+    },
+    deactivateTranslation: function(transType,transId){
+      return request('POST','/api/admin/translations/'+encodeURIComponent(transType)+'/'+encodeURIComponent(transId)+'/deactivate',{});
+    },
+    restoreTranslation: function(transType,transId){
+      return request('POST','/api/admin/translations/'+encodeURIComponent(transType)+'/'+encodeURIComponent(transId)+'/restore',{});
+    },
+    retryTranslation: function(transType,transId){
+      return request('POST','/api/admin/translations/'+encodeURIComponent(transType)+'/'+encodeURIComponent(transId)+'/retry',{},{timeoutMs:30000,skipOfflineNotice:true});
+    },
+    getEditorialStats: function(){
+      return request('GET','/api/admin/editorial/stats');
+    },
+    listEditorialQueue: function(params){
+      return request('GET','/api/admin/editorial'+buildQueryString(params));
+    },
+    getEditorialDetail: function(recipeId){
+      return request('GET','/api/admin/editorial/'+encodeURIComponent(recipeId));
+    },
+    saveEditorialDraft: function(recipeId,payload){
+      return request('PUT','/api/admin/editorial/'+encodeURIComponent(recipeId)+'/draft',payload||{});
+    },
+    applyEditorialChange: function(recipeId,payload){
+      var self=this;
+      return request('POST','/api/admin/editorial/'+encodeURIComponent(recipeId)+'/apply',payload||{}).then(function(res){
+        self.refreshRecipes().catch(function(){});
+        return res;
+      });
+    },
+    holdEditorialPending: function(recipeId,note){
+      return this.applyEditorialChange(recipeId,{mode:'hold_pending',note:note||''});
+    },
+    rejectEditorialItem: function(recipeId,reason,note){
+      var self=this;
+      return request('POST','/api/admin/editorial/'+encodeURIComponent(recipeId)+'/reject',{
+        reason:reason||'',
+        note:note||''
+      }).then(function(res){
+        self.refreshRecipes().catch(function(){});
+        return res;
+      });
+    },
+    rollbackEditorialRevision: function(recipeId,revisionId,snapshotSide,note){
+      var self=this;
+      return request('POST','/api/admin/editorial/'+encodeURIComponent(recipeId)+'/rollback',{
+        revisionId:Number(revisionId),
+        snapshotSide:snapshotSide||'before',
+        note:note||''
+      }).then(function(res){
+        self.refreshRecipes().catch(function(){});
+        return res;
       });
     }
   };

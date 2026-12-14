@@ -88,6 +88,10 @@
             <i class="fa-solid fa-carrot"></i>
             <span>Quản lý Nguyên liệu</span>
           </a>
+          <a href="translations.html" class="admin-sidebar__link" data-tooltip="Quản lý bản dịch" title="Quản lý bản dịch">
+            <i class="fa-solid fa-language"></i>
+            <span>Quản lý bản dịch</span>
+          </a>
         </div>
 
         <div class="admin-sidebar__section">
@@ -104,7 +108,7 @@
 
         <div class="admin-sidebar__section">
           <div class="admin-sidebar__section-title">Tài khoản &amp; Phiên</div>
-          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" data-action="logout" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span>Đăng xuất</span>
           </button>
@@ -132,11 +136,11 @@
           <span class="title-compact">Nguyên liệu</span>
         </h1>
         <div class="admin-header__actions">
-          <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshIngredients" onclick="refreshAdminIngredients()" title="Tải lại danh sách">
+          <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshIngredients" title="Tải lại danh sách">
             <i class="fa-solid fa-rotate"></i>
             <span class="btn-text-full">Làm mới</span>
           </button>
-          <button type="button" class="btn btn-primary btn-sm" id="btnAddIngredient" onclick="openAddIngredientModal()">
+          <button type="button" class="btn btn-primary btn-sm btn-admin-post" id="btnAddIngredient">
             <i class="fa-solid fa-plus"></i>
             <span class="btn-text-full">Thêm nguyên liệu</span>
             <span class="btn-text-mobile">Thêm</span>
@@ -207,24 +211,17 @@
               <table class="data-table admin-ing-table" id="adminIngredientsTable">
                 <thead>
                   <tr>
-                    <th>#</th>
-                    <th>Tên nguyên liệu</th>
-                    <th>Số công thức</th>
+                    <th style="width:44px;">#</th>
+                    <th>Nguyên liệu</th>
                     <th>Trạng thái</th>
-                    <th>Đơn vị gốc</th>
-                    <th>Calo</th>
-                    <th>Đạm</th>
-                    <th>Béo</th>
-                    <th>Carbs</th>
-                    <th>Chất xơ</th>
-                    <th>Nguồn &amp; Tra cứu</th>
-                    <th>Người xác thực</th>
-                    <th>Hành động</th>
+                    <th>Dinh dưỡng (/100g)</th>
+                    <th>Nguồn &amp; Xác thực</th>
+                    <th class="text-right">Hành động</th>
                   </tr>
                 </thead>
                 <tbody id="ingredientTableBody">
                   <tr>
-                    <td colspan="13" class="text-center py-8 text-secondary">
+                    <td colspan="6" class="text-center py-8 text-secondary">
                       <i class="fa-solid fa-spinner fa-spin mr-2"></i> Đang tải dữ liệu nguyên liệu...
                     </td>
                   </tr>
@@ -489,7 +486,7 @@
         if (list.length === 0) {
           tbody.innerHTML =
             '<tr class="admin-ing-empty-row">' +
-              '<td colspan="13" class="text-center py-8 text-secondary">' +
+              '<td colspan="6" class="text-center py-8 text-secondary">' +
                 '<i class="fa-solid fa-carrot mr-2"></i> Không tìm thấy nguyên liệu phù hợp trong bộ lọc này.' +
               '</td>' +
             '</tr>';
@@ -508,35 +505,57 @@
         var offset = (currentPage - 1) * perPage;
         var pageItems = list.slice(offset, offset + perPage);
 
+        function friendlySourceName(raw) {
+          var s = String(raw || '').trim();
+          if (!s) return '';
+          if (/^cookmate\s+seeded\s+database$/i.test(s)) return 'Hệ thống CookMate';
+          return s;
+        }
+
+        function macroPill(label, val, unit) {
+          var disp = formatNumericDisplay(val);
+          if (disp === null) {
+            return '<span class="ing-macro-pill is-missing">' + label + ': —</span>';
+          }
+          return '<span class="ing-macro-pill">' + label + ': <strong>' + escapeHtml(disp) + unit + '</strong></span>';
+        }
+
         tbody.innerHTML = pageItems.map(function (i, idx) {
           var baseUnitLabel = i.baseUnit === 'ml' ? '100ml' : '100g';
           var aliases = Array.isArray(i.aliases) ? i.aliases : [];
           var aliasHtml = aliases.length > 0
-            ? '<div class="ing-aliases-preview">' + aliases.slice(0, 3).map(function (a) {
+            ? '<div class="ing-aliases-preview">' + aliases.slice(0, 2).map(function (a) {
                 return '<span class="ing-alias-chip">' + escapeHtml(a) + '</span>';
-              }).join('') + (aliases.length > 3 ? '<span class="ing-alias-chip">+' + (aliases.length - 3) + '</span>' : '') + '</div>'
+              }).join('') + (aliases.length > 2 ? '<span class="ing-alias-chip">+' + (aliases.length - 2) + '</span>' : '') + '</div>'
             : '';
 
           var usageCount = Number(i.usageCount || 0);
-          var usageHtml = usageCount > 0
-            ? '<span class="badge badge-info">' + usageCount + ' công thức</span>'
-            : '<span class="text-xs text-secondary">0</span>';
+          var usagePill = '<span class="ing-meta-pill ing-meta-pill--usage">' + usageCount + ' công thức</span>';
+          var unitPill = '<span class="ing-meta-pill ing-meta-pill--unit">' + baseUnitLabel + '</span>';
 
-          var sourceText = i.dataSource ? escapeHtml(i.dataSource) : '<span class="nutrition-missing-val">Chưa có</span>';
+          var calDisp = formatNumericDisplay(i.calories);
+          var calHtml = calDisp !== null
+            ? '<div class="ing-macro-cal"><strong>' + escapeHtml(calDisp) + '</strong> <span>kcal / ' + baseUnitLabel + '</span></div>'
+            : '<div class="ing-macro-cal is-missing">Chưa có calo</div>';
+          var macroGridHtml =
+            '<div class="ing-macro-pills">' +
+              macroPill('Đạm', i.protein, 'g') +
+              macroPill('Béo', i.fat, 'g') +
+              macroPill('Carbs', i.carbs, 'g') +
+              macroPill('Xơ', i.fiber, 'g') +
+            '</div>';
+
+          var cleanSrc = friendlySourceName(i.dataSource);
+          var sourceText = cleanSrc ? escapeHtml(cleanSrc) : '<span class="nutrition-missing-val">Chưa có nguồn</span>';
           var sourceLinkHtml = isSafeHttpUrl(i.sourceUrl)
             ? ' <a href="' + escapeHtml(i.sourceUrl) + '" target="_blank" rel="noopener noreferrer" class="ing-source-link" title="Mở nguồn tham khảo"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>'
             : '';
-          var lookupTimeHtml = i.lastLookupAt
-            ? '<div class="text-xs text-secondary mt-1"><i class="fa-regular fa-clock"></i> ' + escapeHtml(formatDateTimeSafe(i.lastLookupAt)) + '</div>'
-            : '';
+          var verifierLine = i.verifiedByName
+            ? '<div class="text-xs text-secondary mt-1"><i class="fa-regular fa-circle-check text-success"></i> ' + escapeHtml(i.verifiedByName) + (i.verifiedAt ? ' • ' + escapeHtml(formatDateTimeSafe(i.verifiedAt)) : '') + '</div>'
+            : (i.lastLookupAt ? '<div class="text-xs text-secondary mt-1"><i class="fa-regular fa-clock"></i> ' + escapeHtml(formatDateTimeSafe(i.lastLookupAt)) + '</div>' : '');
           var lookupErrHtml = i.lookupError
-            ? '<div class="ing-error-hint" title="' + escapeHtml(i.lookupError) + '"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeHtml(truncateText ? truncateText(i.lookupError, 44) : i.lookupError) + '</div>'
+            ? '<div class="ing-error-hint" title="' + escapeHtml(i.lookupError) + '"><i class="fa-solid fa-circle-exclamation"></i> ' + escapeHtml(typeof truncateText === 'function' ? truncateText(i.lookupError, 44) : i.lookupError) + '</div>'
             : '';
-
-          var verifierHtml = i.verifiedByName
-            ? '<div class="text-xs font-semibold">' + escapeHtml(i.verifiedByName) + '</div>' +
-              (i.verifiedAt ? '<div class="text-xs text-secondary">' + escapeHtml(formatDateTimeSafe(i.verifiedAt)) + '</div>' : '')
-            : '<span class="nutrition-missing-val">—</span>';
 
           var verifyBtnHtml = i.nutritionStatus !== 'verified'
             ? '<button type="button" class="btn btn-ghost btn-sm text-success" data-action="verify" data-id="' + i.id + '" title="Xác thực dinh dưỡng"><i class="fa-solid fa-circle-check"></i></button>'
@@ -547,27 +566,33 @@
 
           return (
             '<tr data-ingredient-id="' + i.id + '">' +
-              '<td data-label="#">' + (offset + idx + 1) + '</td>' +
-              '<td data-label="Tên nguyên liệu">' +
-                '<div class="font-semibold text-sm">' + escapeHtml(i.name || '') + '</div>' +
-                '<div class="text-xs text-secondary mt-1">' + escapeHtml(i.category || 'Khác') + '</div>' +
-                aliasHtml +
+              '<td data-label="#"><span class="badge badge-secondary font-mono text-xs">' + (offset + idx + 1) + '</span></td>' +
+              '<td data-label="Nguyên liệu">' +
+                '<div class="ing-cell-stack">' +
+                  '<div class="font-semibold text-sm">' + escapeHtml(i.name || '') + '</div>' +
+                  '<div class="ing-meta-row">' +
+                    '<span class="text-xs text-secondary">' + escapeHtml(i.category || 'Khác') + '</span>' +
+                    unitPill +
+                    usagePill +
+                  '</div>' +
+                  aliasHtml +
+                '</div>' +
               '</td>' +
-              '<td data-label="Số công thức">' + usageHtml + '</td>' +
               '<td data-label="Trạng thái">' + renderStatusBadge(i.nutritionStatus) + '</td>' +
-              '<td data-label="Đơn vị gốc"><span class="badge badge-secondary font-mono text-xs">' + baseUnitLabel + '</span></td>' +
-              '<td data-label="Calo">' + formatNutrientCell(i.calories, 'kcal') + '</td>' +
-              '<td data-label="Đạm">' + formatNutrientCell(i.protein, 'g') + '</td>' +
-              '<td data-label="Béo">' + formatNutrientCell(i.fat, 'g') + '</td>' +
-              '<td data-label="Carbs">' + formatNutrientCell(i.carbs, 'g') + '</td>' +
-              '<td data-label="Chất xơ">' + formatNutrientCell(i.fiber, 'g') + '</td>' +
-              '<td data-label="Nguồn &amp; Tra cứu" class="ing-source-cell">' +
-                '<div class="text-xs">' + sourceText + sourceLinkHtml + '</div>' +
-                lookupTimeHtml +
-                lookupErrHtml +
+              '<td data-label="Dinh dưỡng">' +
+                '<div class="ing-cell-stack">' +
+                  calHtml +
+                  macroGridHtml +
+                '</div>' +
               '</td>' +
-              '<td data-label="Người xác thực">' + verifierHtml + '</td>' +
-              '<td data-label="Hành động">' +
+              '<td data-label="Nguồn &amp; Xác thực" class="ing-source-cell">' +
+                '<div class="ing-cell-stack">' +
+                  '<div class="text-xs font-medium">' + sourceText + sourceLinkHtml + '</div>' +
+                  verifierLine +
+                  lookupErrHtml +
+                '</div>' +
+              '</td>' +
+              '<td data-label="Hành động" class="text-right">' +
                 '<div class="ing-actions-group">' +
                   '<button type="button" class="btn btn-ghost btn-sm text-primary" data-action="inspect" data-id="' + i.id + '" title="Xem chi tiết &amp; lịch sử">' +
                     '<i class="fa-solid fa-eye"></i>' +
@@ -577,7 +602,7 @@
                   '</button>' +
                   verifyBtnHtml +
                   rejectBtnHtml +
-                  '<button type="button" class="btn btn-ghost btn-sm text-secondary" data-action="retry" data-id="' + i.id + '" title="Tra cứu lại AI/CSDL">' +
+                  '<button type="button" class="btn btn-ghost btn-sm text-secondary" data-action="retry" data-id="' + i.id + '" title="Tra cứu lại dinh dưỡng">' +
                     '<i class="fa-solid fa-rotate-right"></i>' +
                   '</button>' +
                   '<button type="button" class="btn btn-ghost btn-sm text-danger" data-action="delete" data-id="' + i.id + '" title="Xóa nguyên liệu">' +
@@ -916,7 +941,7 @@
               usingRecipesHtml +
             '</div>' +
             '<div class="ing-detail-section mt-5">' +
-              '<h4 class="ing-detail-section__title"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Lịch sử tra cứu (NUTRITION_LOOKUP_LOG)</h4>' +
+              '<h4 class="ing-detail-section__title"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Lịch sử tra cứu dinh dưỡng</h4>' +
               logsHtml +
             '</div>';
 
@@ -1166,6 +1191,19 @@
       }
 
       function bindPageEvents() {
+        var btnRefresh = document.getElementById('btnRefreshIngredients');
+        if (btnRefresh) {
+          btnRefresh.addEventListener('click', function () {
+            loadIngredients();
+          });
+        }
+        var btnAdd = document.getElementById('btnAddIngredient');
+        if (btnAdd) {
+          btnAdd.addEventListener('click', function () {
+            openIngredientFormModal(null);
+          });
+        }
+
         var tabsEl = document.getElementById('adminIngFilterTabs');
         if (tabsEl) {
           tabsEl.addEventListener('click', function (e) {

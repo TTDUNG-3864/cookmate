@@ -30,7 +30,7 @@
 <body data-admin-page="comments">
 
   <div class="admin-layout">
-    
+
     <!-- Sidebar -->
     <aside class="admin-sidebar" id="adminSidebar">
       <div class="admin-sidebar__header">
@@ -89,6 +89,10 @@
             <i class="fa-solid fa-carrot"></i>
             <span>Quản lý Nguyên liệu</span>
           </a>
+          <a href="translations.html" class="admin-sidebar__link" data-tooltip="Quản lý bản dịch" title="Quản lý bản dịch">
+            <i class="fa-solid fa-language"></i>
+            <span>Quản lý bản dịch</span>
+          </a>
         </div>
 
         <div class="admin-sidebar__section">
@@ -105,7 +109,7 @@
 
         <div class="admin-sidebar__section">
           <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
-          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" data-action="logout" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span>Đăng xuất</span>
           </button>
@@ -128,40 +132,284 @@
     <!-- Main Content -->
     <main class="admin-main">
       <header class="admin-header">
-        <h1 class="admin-header__title">Quản lý Bình luận & Phản hồi (BINHLUAN)</h1>
+        <h1 class="admin-header__title">
+          <span class="title-full">Trung tâm Kiểm duyệt Bình luận</span>
+          <span class="title-compact">Kiểm duyệt Bình luận</span>
+        </h1>
+        <div class="admin-header__actions">
+          <button type="button" class="btn btn-secondary btn-sm" id="btnHeaderRefreshComments">
+            <i class="fa-solid fa-rotate"></i>
+            <span class="btn-text-full">Làm mới</span>
+          </button>
+          <button type="button" class="btn btn-ghost btn-sm" data-action="logout" title="Đăng xuất" aria-label="Đăng xuất">
+            <i class="fa-solid fa-right-from-bracket"></i>
+          </button>
+        </div>
       </header>
 
       <div class="admin-content">
-        
+
+        <div class="mb-4">
+          <h2 class="admin-content__title">Quản lý &amp; Kiểm duyệt Bình luận</h2>
+          <p class="admin-content__subtitle" style="margin-bottom: 0;">
+            Mọi bình luận mới hoặc chỉnh sửa đều được hệ thống kiểm duyệt tự động trước khi vào hàng đợi. Chỉ Quản trị viên mới có quyền duyệt hiển thị công khai.
+          </p>
+        </div>
+
+        <!-- Inline Error Alert -->
+        <div id="commentApiErrorAlert" class="admin-alert admin-alert--error mb-4" role="alert" style="display:none;">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+          <div class="flex-1" id="commentApiErrorText">Không thể tải dữ liệu bình luận.</div>
+          <button type="button" class="btn btn-ghost btn-sm" id="btnDismissCommentAlert" aria-label="Đóng thông báo">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+
+        <!-- KPI / Quick Status Strip -->
+        <div class="cm-mod-kpi-grid" id="commentStatsStrip" aria-label="Thống kê trạng thái kiểm duyệt">
+          <button type="button" class="cm-mod-kpi-card is-active" data-kpi-filter="all">
+            <span class="cm-mod-kpi-card__icon" style="background:#FFF7ED;color:#E85D2A;"><i class="fa-solid fa-comments"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModTotal">0</span>
+              <span class="cm-mod-kpi-card__lbl">Tổng bình luận</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="status:NEEDS_REVIEW">
+            <span class="cm-mod-kpi-card__icon" style="background:#FFF1F2;color:#BE123C;"><i class="fa-solid fa-bell"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModNeedsReview">0</span>
+              <span class="cm-mod-kpi-card__lbl">Ưu tiên kiểm tra</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="status:PENDING_REVIEW">
+            <span class="cm-mod-kpi-card__icon" style="background:#FEF3C7;color:#B45309;"><i class="fa-solid fa-hourglass-half"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModPending">0</span>
+              <span class="cm-mod-kpi-card__lbl">Chờ duyệt</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="status:FLAGGED_REVIEW">
+            <span class="cm-mod-kpi-card__icon" style="background:#FFEDD5;color:#C2410C;"><i class="fa-solid fa-flag"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModFlagged">0</span>
+              <span class="cm-mod-kpi-card__lbl">Cần kiểm tra</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="status:BLOCKED">
+            <span class="cm-mod-kpi-card__icon" style="background:#FEE2E2;color:#B91C1C;"><i class="fa-solid fa-shield-halved"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModBlocked">0</span>
+              <span class="cm-mod-kpi-card__lbl">Bị chặn</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="status:EDIT_REQUESTED">
+            <span class="cm-mod-kpi-card__icon" style="background:#DBEAFE;color:#1D4ED8;"><i class="fa-solid fa-pen-to-square"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModEditReq">0</span>
+              <span class="cm-mod-kpi-card__lbl">Yêu cầu sửa</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="status:APPROVED">
+            <span class="cm-mod-kpi-card__icon" style="background:#DCFCE7;color:#15803D;"><i class="fa-solid fa-circle-check"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModApproved">0</span>
+              <span class="cm-mod-kpi-card__lbl">Đã duyệt</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="status:REJECTED">
+            <span class="cm-mod-kpi-card__icon" style="background:#F3E8FF;color:#7E22CE;"><i class="fa-solid fa-ban"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModRejected">0</span>
+              <span class="cm-mod-kpi-card__lbl">Từ chối</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="status:HIDDEN">
+            <span class="cm-mod-kpi-card__icon" style="background:#F1F5F9;color:#475569;"><i class="fa-solid fa-eye-slash"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModHidden">0</span>
+              <span class="cm-mod-kpi-card__lbl">Đã tạm ẩn</span>
+            </span>
+          </button>
+          <button type="button" class="cm-mod-kpi-card" data-kpi-filter="ai:MODERATION_UNAVAILABLE">
+            <span class="cm-mod-kpi-card__icon" style="background:#FEF9C3;color:#854D0E;"><i class="fa-solid fa-triangle-exclamation"></i></span>
+            <span class="cm-mod-kpi-card__body">
+              <span class="cm-mod-kpi-card__val" id="kpiModUnavailable">0</span>
+              <span class="cm-mod-kpi-card__lbl">AI tạm gián đoạn</span>
+            </span>
+          </button>
+        </div>
+
+        <!-- Moderation Table Card -->
         <div class="admin-card">
-          <div class="admin-card__header">
-            <div class="flex items-center gap-3 flex-1 max-w-md">
-              <div class="search-input-wrapper w-full">
-                <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                <input type="text" id="commentSearchInput" class="search-input" placeholder="Tìm theo người gửi hoặc nội dung..." oninput="renderCommentsTable()">
+          <!-- Multi-criteria filter toolbar -->
+          <div class="cm-mod-toolbar" id="commentsFilterToolbar">
+            <div class="cm-mod-toolbar__row cm-mod-toolbar__row--primary">
+              <div class="cm-mod-field">
+                <label for="commentSearchInput">Từ khóa / Nội dung / Người gửi</label>
+                <div class="input-group__icon">
+                  <i class="fa-solid fa-magnifying-glass"></i>
+                  <input type="text" id="commentSearchInput" class="form-input" placeholder="Tìm nội dung, người gửi, tên món...">
+                </div>
+              </div>
+
+              <div class="cm-mod-field">
+                <label for="filterCommentStatus">Trạng thái</label>
+                <select id="filterCommentStatus" class="form-select">
+                  <option value="">Tất cả trạng thái</option>
+                  <option value="NEEDS_REVIEW">Cần ưu tiên kiểm tra</option>
+                  <option value="PENDING_REVIEW">Chờ duyệt</option>
+                  <option value="FLAGGED_REVIEW">Cần kiểm tra</option>
+                  <option value="BLOCKED">Bị chặn</option>
+                  <option value="EDIT_REQUESTED">Yêu cầu sửa</option>
+                  <option value="APPROVED">Đã duyệt</option>
+                  <option value="REJECTED">Từ chối</option>
+                  <option value="HIDDEN">Đã tạm ẩn</option>
+                </select>
+              </div>
+
+              <div class="cm-mod-field">
+                <label for="filterCommentCategory">Nhóm vi phạm</label>
+                <select id="filterCommentCategory" class="form-select">
+                  <option value="">Tất cả nhóm</option>
+                  <option value="MOD-01">Chính trị / Vận động ngoài chủ đề</option>
+                  <option value="MOD-02">Kích động bạo lực &amp; Đe dọa</option>
+                  <option value="MOD-03">Phá hoại &amp; Chống phá bạo lực</option>
+                  <option value="MOD-04">Cực đoan bạo lực / Khủng bố</option>
+                  <option value="MOD-05">Thù ghét &amp; Phân biệt đối xử</option>
+                  <option value="MOD-06">Quấy rối &amp; Xúc phạm cá nhân</option>
+                  <option value="MOD-07">Nội dung tình dục không phù hợp</option>
+                  <option value="MOD-08">Tiết lộ thông tin cá nhân</option>
+                  <option value="MOD-09">Spam &amp; Quảng cáo không phù hợp</option>
+                  <option value="MOD-10">Lừa đảo &amp; Liên kết độc hại</option>
+                  <option value="MOD-11">Thực phẩm &amp; Sức khỏe nguy hiểm</option>
+                  <option value="MOD-12">Thù địch &amp; Kích động cộng đồng</option>
+                  <option value="MOD-13">Nội dung ngoài chủ đề CookMate</option>
+                  <option value="MOD-14">Hành vi né tránh bộ lọc</option>
+                </select>
+              </div>
+
+              <div class="cm-mod-field">
+                <label for="filterCommentSeverity">Mức độ rủi ro</label>
+                <select id="filterCommentSeverity" class="form-select">
+                  <option value="">Tất cả mức độ</option>
+                  <option value="none">Không rủi ro</option>
+                  <option value="low">Thấp</option>
+                  <option value="medium">Trung bình</option>
+                  <option value="high">Cao</option>
+                  <option value="critical">Nghiêm trọng</option>
+                </select>
+              </div>
+
+              <div class="cm-mod-field">
+                <label for="filterAiDecision">Đánh giá AI</label>
+                <select id="filterAiDecision" class="form-select">
+                  <option value="">Tất cả đánh giá</option>
+                  <option value="ALLOW_TO_REVIEW">Cho vào hàng chờ duyệt</option>
+                  <option value="FLAG_FOR_REVIEW">Gắn cờ cần kiểm tra</option>
+                  <option value="BLOCK">Chặn tự động</option>
+                  <option value="MODERATION_UNAVAILABLE">AI tạm gián đoạn</option>
+                </select>
               </div>
             </div>
-            <span class="text-xs text-secondary">Tổng cộng: <strong id="totalCommentsCount">0</strong> bình luận</span>
+
+            <div class="cm-mod-toolbar__row">
+              <div class="cm-mod-field">
+                <label for="filterCommentRecipeId">Mã công thức</label>
+                <input type="number" min="1" id="filterCommentRecipeId" class="form-input" placeholder="Nhập mã...">
+              </div>
+
+              <div class="cm-mod-field">
+                <label for="filterCommentUserId">Mã tài khoản</label>
+                <input type="number" min="1" id="filterCommentUserId" class="form-input" placeholder="Nhập mã...">
+              </div>
+
+              <div class="cm-mod-field">
+                <label for="filterCommentDateFrom">Từ ngày</label>
+                <input type="date" id="filterCommentDateFrom" class="form-input">
+              </div>
+
+              <div class="cm-mod-field">
+                <label for="filterCommentDateTo">Đến ngày</label>
+                <input type="date" id="filterCommentDateTo" class="form-input">
+              </div>
+
+              <div class="cm-mod-field cm-mod-field--action" style="justify-content:flex-end;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btnClearCommentFilters">
+                  <i class="fa-solid fa-filter-circle-xmark"></i> Xóa bộ lọc
+                </button>
+              </div>
+            </div>
+
+            <div class="cm-mod-toolbar__actions">
+              <span class="text-xs text-secondary">
+                Đang hiển thị: <strong id="totalCommentsCount">0</strong> bình luận phù hợp
+              </span>
+              <span class="text-xs text-secondary">
+                <i class="fa-solid fa-shield-halved text-primary"></i> Lưu trữ nguyên văn bình luận gốc • Chỉ hiển thị công khai sau khi được duyệt
+              </span>
+            </div>
+          </div>
+
+          <!-- Bulk Action Bar -->
+          <div class="cm-mod-bulk-bar" id="commentBulkBar">
+            <div class="cm-mod-bulk-bar__top">
+              <div class="text-sm font-semibold">
+                Đã chọn <strong id="bulkSelectedCount">0</strong> bình luận
+              </div>
+              <div class="cm-mod-bulk-bar__btns">
+                <button type="button" class="btn btn-success btn-sm" id="btnBulkApproveComments">
+                  <i class="fa-solid fa-check"></i> Duyệt hàng loạt
+                </button>
+                <button type="button" class="btn btn-danger btn-sm" id="btnBulkRejectComments">
+                  <i class="fa-solid fa-ban"></i> Từ chối hàng loạt
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnBulkHideComments">
+                  <i class="fa-solid fa-eye-slash"></i> Ẩn hàng loạt
+                </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnBulkClearSelection">
+                  Bỏ chọn
+                </button>
+              </div>
+            </div>
+            <div class="cm-mod-bulk-warning" id="bulkApproveWarning" role="status">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <span>Không thể "Duyệt hàng loạt" vì lựa chọn hiện có bình luận <strong>Bị chặn</strong> hoặc rủi ro <strong>Cao/Nghiêm trọng</strong>. Vui lòng mở chi tiết từng mục để Duyệt ngoại lệ kèm lý do.</span>
+            </div>
           </div>
 
           <div class="admin-card__body admin-card__body--flush">
             <div class="table-responsive">
-              <table class="data-table">
+              <table class="data-table cm-mod-table" id="adminCommentsTable">
                 <thead>
                   <tr>
+                    <th style="width:36px;">
+                      <input type="checkbox" id="selectAllCommentsCheckbox" aria-label="Chọn tất cả bình luận trong trang">
+                    </th>
                     <th>#</th>
                     <th>Người gửi</th>
-                    <th>Món ăn liên quan</th>
-                    <th>Nội dung bình luận</th>
+                    <th>Công thức</th>
+                    <th>Nội dung gốc</th>
+                    <th>Phân loại &amp; Rủi ro</th>
+                    <th>Trạng thái</th>
                     <th>Thời gian</th>
-                    <th>Hành động</th>
+                    <th class="text-right">Hành động</th>
                   </tr>
                 </thead>
                 <tbody id="commentsTableBody">
-                  <!-- Populated by JS -->
+                  <tr class="cm-mod-empty-row">
+                    <td colspan="9" class="text-center py-8">
+                      <span class="spinner"></span>
+                      <div class="text-xs text-secondary mt-2">Đang tải danh sách kiểm duyệt bình luận...</div>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
+          </div>
+
+          <div class="admin-card__footer flex-wrap gap-3">
+            <div class="text-xs text-secondary" id="commentsResultSummary">Hiển thị 0 bình luận</div>
+            <div id="commentsPagination"></div>
           </div>
         </div>
 
@@ -169,6 +417,8 @@
     </main>
 
   </div>
+
+  <div id="toastContainer" class="toast-container"></div>
 
   <script src="../../assets/js/utils.js"></script>
   <script src="../../assets/js/data/categories.js"></script>
@@ -182,113 +432,1274 @@
   <script src="../../assets/js/admin-shell.js"></script>
 
   <script>
-    document.addEventListener('DOMContentLoaded', function() {
-      if (!checkAdminAuth()) return;
-      setupSidebar();
-      renderCommentsTable();
-      updatePendingBadge();
-    });
+    (function () {
+      'use strict';
 
-    function checkAdminAuth() {
-      if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
-        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/comments.html');
-        return false;
+      var modState = {
+        q: '',
+        status: '',
+        category: '',
+        severity: '',
+        aiDecision: '',
+        recipeId: '',
+        userId: '',
+        dateFrom: '',
+        dateTo: '',
+        page: 1,
+        limit: 20,
+        total: 0,
+        totalPages: 1,
+        items: [],
+        stats: {},
+        selectedMap: {},
+        searchTimer: null
+      };
+
+      var STATUS_META = {
+        PENDING_REVIEW: { cls: 'cm-mod-badge--pending', icon: 'fa-hourglass-half', label: 'Chờ duyệt' },
+        FLAGGED_REVIEW: { cls: 'cm-mod-badge--flagged', icon: 'fa-flag', label: 'Cần kiểm tra' },
+        BLOCKED: { cls: 'cm-mod-badge--blocked', icon: 'fa-shield-halved', label: 'Bị chặn' },
+        EDIT_REQUESTED: { cls: 'cm-mod-badge--edit', icon: 'fa-pen-to-square', label: 'Yêu cầu sửa' },
+        APPROVED: { cls: 'cm-mod-badge--approved', icon: 'fa-circle-check', label: 'Đã duyệt' },
+        REJECTED: { cls: 'cm-mod-badge--rejected', icon: 'fa-ban', label: 'Từ chối' },
+        HIDDEN: { cls: 'cm-mod-badge--hidden', icon: 'fa-eye-slash', label: 'Đã tạm ẩn' }
+      };
+
+      var SEVERITY_LABELS = {
+        none: 'Không',
+        low: 'Thấp',
+        medium: 'Trung bình',
+        high: 'Cao',
+        critical: 'Nghiêm trọng'
+      };
+
+      var CATEGORY_LABELS = {
+        'MOD-01': 'Chính trị ngoài chủ đề',
+        'MOD-02': 'Kích động bạo lực / Đe dọa',
+        'MOD-03': 'Phá hoại bạo lực',
+        'MOD-04': 'Cực đoan bạo lực / Khủng bố',
+        'MOD-05': 'Thù ghét / Phân biệt đối xử',
+        'MOD-06': 'Quấy rối / Xúc phạm cá nhân',
+        'MOD-07': 'Tình dục không phù hợp',
+        'MOD-08': 'Tiết lộ thông tin cá nhân',
+        'MOD-09': 'Spam & Quảng cáo',
+        'MOD-10': 'Lừa đảo / Liên kết độc hại',
+        'MOD-11': 'Thực phẩm / Sức khỏe nguy hiểm',
+        'MOD-12': 'Thù địch / Kích động cộng đồng',
+        'MOD-13': 'Không liên quan CookMate',
+        'MOD-14': 'Né tránh bộ lọc'
+      };
+
+      function safeText(v) {
+        return typeof escapeHtml === 'function'
+          ? escapeHtml(String(v == null ? '' : v))
+          : String(v == null ? '' : v)
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
       }
-      var user = CookMateStorage.getCurrentUser();
-      if (!user || user.role !== 'admin') {
-        window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/comments.html');
-        return false;
+
+      function showToast(msg, type) {
+        if (typeof CookMateUI !== 'undefined' && typeof CookMateUI.showToast === 'function') {
+          CookMateUI.showToast(msg, type || 'info');
+        }
       }
-      var nameEl = document.getElementById('adminUserName');
-      var avatarEl = document.getElementById('adminUserAvatar');
-      if (nameEl) nameEl.textContent = user.name;
-      if (avatarEl) avatarEl.textContent = user.name.charAt(0).toUpperCase();
-      return true;
-    }
 
-    function updatePendingBadge() {
-      var sideBadge = document.getElementById('sidebarPendingBadge');
-      if (sideBadge && CookMateStorage.getPendingRecipes) {
-        var count = CookMateStorage.getPendingRecipes().length;
-        sideBadge.textContent = count;
-        sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+      function showApiError(msg) {
+        var box = document.getElementById('commentApiErrorAlert');
+        var txt = document.getElementById('commentApiErrorText');
+        if (txt) txt.textContent = msg || 'Không thể tải dữ liệu kiểm duyệt.';
+        if (box) box.style.display = 'flex';
       }
-    }
 
-    function setupSidebar() {
-      // Quản lý đồng bộ bởi AdminShell (assets/js/admin-shell.js)
-    }
+      function hideApiError() {
+        var box = document.getElementById('commentApiErrorAlert');
+        if (box) box.style.display = 'none';
+      }
 
-    function renderCommentsTable() {
-      var tbody = document.getElementById('commentsTableBody');
-      var searchInput = document.getElementById('commentSearchInput');
-      var countEl = document.getElementById('totalCommentsCount');
-      if (!tbody) return;
+      function checkAdminAuth() {
+        if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
+          window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/comments.html');
+          return false;
+        }
+        var user = CookMateStorage.getCurrentUser();
+        if (!user || user.role !== 'admin') {
+          window.location.href = '../auth/login.html?redirect=' + encodeURIComponent('pages/admin/comments.html');
+          return false;
+        }
+        var nameEl = document.getElementById('adminUserName');
+        var avatarEl = document.getElementById('adminUserAvatar');
+        if (nameEl) nameEl.textContent = user.name || 'Admin';
+        if (avatarEl) avatarEl.textContent = String(user.name || 'A').charAt(0).toUpperCase();
+        return true;
+      }
 
-      var keyword = searchInput ? searchInput.value.toLowerCase().trim() : '';
+      window.checkAdminAuth = checkAdminAuth;
 
-      var comments = CookMateStorage.getAllComments();
-      var recipes = CookMateStorage.getAllRecipes();
+      function updatePendingBadge() {
+        var sideBadge = document.getElementById('sidebarPendingBadge');
+        if (sideBadge && typeof CookMateStorage !== 'undefined' && CookMateStorage.getPendingRecipes) {
+          var count = CookMateStorage.getPendingRecipes().length;
+          sideBadge.textContent = count;
+          sideBadge.style.display = count > 0 ? 'inline-flex' : 'none';
+        }
+      }
 
-      if (keyword) {
-        comments = comments.filter(function(c) {
-          var userMatch = c.userName && c.userName.toLowerCase().includes(keyword);
-          var contentMatch = c.content && c.content.toLowerCase().includes(keyword);
-          return userMatch || contentMatch;
+      function statusBadgeHtml(status) {
+        var key = String(status || 'PENDING_REVIEW').toUpperCase();
+        var cfg = STATUS_META[key] || { cls: 'cm-mod-badge--pending', icon: 'fa-circle-info', label: key };
+        return '<span class="cm-mod-badge ' + cfg.cls + '"><i class="fa-solid ' + cfg.icon + '"></i> ' + safeText(cfg.label) + '</span>';
+      }
+
+      function severityBadgeHtml(severity) {
+        var sev = String(severity || 'none').toLowerCase();
+        var label = SEVERITY_LABELS[sev] || sev;
+        return '<span class="cm-sev-badge cm-sev-badge--' + safeText(sev) + '" title="Mức độ rủi ro: ' + safeText(label) + '">' + safeText(label) + '</span>';
+      }
+
+      var AI_DECISION_LABELS = {
+        ALLOW_TO_REVIEW: 'Cho vào hàng chờ duyệt',
+        FLAG_FOR_REVIEW: 'Gắn cờ cần kiểm tra',
+        BLOCK: 'Chặn tự động',
+        MODERATION_UNAVAILABLE: 'AI tạm gián đoạn'
+      };
+
+      var SOURCE_LABELS = {
+        hybrid: 'Quy tắc & AI',
+        legacy: 'Dữ liệu hiện có',
+        rule: 'Bộ lọc quy tắc',
+        rule_based: 'Bộ lọc quy tắc',
+        ai: 'AI ngữ cảnh',
+        manual: 'Kiểm duyệt thủ công'
+      };
+
+      var ACTION_TYPE_LABELS = {
+        SUBMIT_MODERATION: 'Gửi bình luận',
+        EDIT_RESUBMIT: 'Chỉnh sửa & gửi lại',
+        APPROVE: 'Duyệt hiển thị',
+        APPROVE_EXCEPTION: 'Duyệt ngoại lệ',
+        REJECT: 'Từ chối',
+        REQUEST_EDIT: 'Yêu cầu chỉnh sửa',
+        HIDE: 'Tạm ẩn',
+        RESTORE: 'Khôi phục',
+        DELETE: 'Xóa bình luận',
+        BULK_APPROVE: 'Duyệt hàng loạt',
+        BULK_REJECT: 'Từ chối hàng loạt',
+        BULK_HIDE: 'Tạm ẩn hàng loạt'
+      };
+
+      var ROLE_LABELS = {
+        admin: 'Quản trị viên',
+        member: 'Thành viên',
+        user: 'Thành viên',
+        system: 'Hệ thống'
+      };
+
+      var USER_STATUS_LABELS = {
+        active: 'Đang hoạt động',
+        inactive: 'Đã khóa'
+      };
+
+      function aiDecisionBadgeHtml(aiDecision) {
+        var dec = String(aiDecision || '').toUpperCase();
+        if (!dec) return '';
+        if (dec === 'MODERATION_UNAVAILABLE') {
+          return '<span class="cm-mod-badge cm-mod-badge--unavailable" title="AI kiểm duyệt tạm gián đoạn"><i class="fa-solid fa-triangle-exclamation"></i> AI tạm gián đoạn</span>';
+        }
+        if (dec === 'BLOCK') {
+          return '<span class="cm-mod-badge cm-mod-badge--blocked">AI: Chặn</span>';
+        }
+        if (dec === 'FLAG_FOR_REVIEW') {
+          return '<span class="cm-mod-badge cm-mod-badge--flagged">AI: Nghi ngờ</span>';
+        }
+        return '<span class="cm-mod-badge cm-mod-badge--approved">AI: Hợp lệ</span>';
+      }
+
+      function statusLabelText(status) {
+        var key = String(status || '').toUpperCase();
+        return (STATUS_META[key] && STATUS_META[key].label) || (key === 'DELETED' ? 'Đã xóa' : (key || '—'));
+      }
+
+      function formatTs(ts) {
+        if (!ts) return '<span class="text-light">—</span>';
+        if (typeof formatDateTimeVN === 'function') return safeText(formatDateTimeVN(ts));
+        return safeText(ts);
+      }
+
+      function isSevereComment(item) {
+        if (!item) return false;
+        var st = String(item.status || '').toUpperCase();
+        var sev = String(item.severity || 'none').toLowerCase();
+        return st === 'BLOCKED' || sev === 'high' || sev === 'critical';
+      }
+
+      function normalizeCommentItem(raw) {
+        var c = raw || {};
+        return {
+          id: Number(c.id || c.comment_id || 0),
+          recipeId: Number(c.recipeId || c.recipe_id || 0),
+          recipeTitle: c.recipeTitle || c.recipe_title || ('Công thức #' + (c.recipeId || c.recipe_id || '')),
+          userId: Number(c.userId || c.user_id || 0),
+          userName: c.userName || c.user_name || 'Người dùng',
+          userEmail: c.userEmail || c.user_email || '',
+          userStatus: c.userStatus || c.user_status || '',
+          content: c.content != null ? c.content : (c.comment || ''),
+          normalizedComment: c.normalizedComment || c.normalized_comment || '',
+          status: String(c.status || 'PENDING_REVIEW').toUpperCase(),
+          aiDecision: String(c.aiDecision || c.ai_decision || ''),
+          moderationSource: c.moderationSource || c.moderation_source || 'hybrid',
+          categories: Array.isArray(c.categories) ? c.categories : [],
+          severity: String(c.severity || c.moderation_severity || 'none').toLowerCase(),
+          confidence: c.confidence != null ? Number(c.confidence) : null,
+          reasonCodes: Array.isArray(c.reasonCodes) ? c.reasonCodes : [],
+          reasonSummary: c.reasonSummary || c.moderation_reason_summary || '',
+          moderationResult: (c.moderationResult && typeof c.moderationResult === 'object') ? c.moderationResult : {},
+          policyVersion: c.policyVersion || c.policy_version || 'MOD-v1.0',
+          isEdited: Boolean(c.isEdited || c.is_edited),
+          editedAt: c.editedAt || c.edited_at || '',
+          approvedAt: c.approvedAt || c.approved_at || '',
+          reviewedBy: c.reviewedBy || c.reviewed_by || null,
+          reviewerName: c.reviewerName || c.reviewer_name || '',
+          reviewedAt: c.reviewedAt || c.reviewed_at || '',
+          moderationNote: c.moderationNote || c.moderation_note || '',
+          createdAt: c.createdAt || c.created_at || ''
+        };
+      }
+
+      function statVal(stats, keys) {
+        var s = stats || {};
+        var byStatus = s.byStatus || s.statuses || {};
+        for (var i = 0; i < keys.length; i++) {
+          var k = keys[i];
+          if (s[k] !== undefined && s[k] !== null) return Number(s[k]);
+          if (byStatus[k] !== undefined && byStatus[k] !== null) return Number(byStatus[k]);
+        }
+        return 0;
+      }
+
+      function renderStatsStrip() {
+        var s = modState.stats || {};
+        var setText = function (id, val) {
+          var el = document.getElementById(id);
+          if (el) el.textContent = Number(val || 0);
+        };
+        setText('kpiModTotal', statVal(s, ['total', 'TOTAL']));
+        setText('kpiModPending', statVal(s, ['PENDING_REVIEW', 'pendingReview', 'pending_review', 'pending']));
+        setText('kpiModFlagged', statVal(s, ['FLAGGED_REVIEW', 'flaggedReview', 'flagged_review', 'flagged']));
+        setText('kpiModBlocked', statVal(s, ['BLOCKED', 'blocked']));
+        setText('kpiModEditReq', statVal(s, ['EDIT_REQUESTED', 'editRequested', 'edit_requested']));
+        setText('kpiModApproved', statVal(s, ['APPROVED', 'approved']));
+        setText('kpiModRejected', statVal(s, ['REJECTED', 'rejected']));
+        setText('kpiModHidden', statVal(s, ['HIDDEN', 'hidden']));
+        setText('kpiModNeedsReview', statVal(s, ['needsReview', 'needs_review']));
+        setText('kpiModUnavailable', statVal(s, ['MODERATION_UNAVAILABLE', 'moderationUnavailable', 'moderation_unavailable', 'unavailable']));
+
+        var activeTag = 'all';
+        if (modState.status) activeTag = 'status:' + modState.status;
+        else if (modState.aiDecision === 'MODERATION_UNAVAILABLE') activeTag = 'ai:MODERATION_UNAVAILABLE';
+
+        document.querySelectorAll('#commentStatsStrip [data-kpi-filter]').forEach(function (btn) {
+          btn.classList.toggle('is-active', btn.getAttribute('data-kpi-filter') === activeTag);
         });
       }
 
-      if (countEl) countEl.textContent = comments.length;
+      function syncBulkBar() {
+        var bar = document.getElementById('commentBulkBar');
+        var countEl = document.getElementById('bulkSelectedCount');
+        var approveBtn = document.getElementById('btnBulkApproveComments');
+        var warnBox = document.getElementById('bulkApproveWarning');
+        if (!bar) return;
 
-      if (comments.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-6 text-secondary">Không tìm thấy bình luận nào</td></tr>';
-        return;
+        var selectedIds = Object.keys(modState.selectedMap);
+        if (selectedIds.length === 0) {
+          bar.classList.remove('is-visible');
+          if (warnBox) warnBox.classList.remove('is-visible');
+          return;
+        }
+
+        bar.classList.add('is-visible');
+        if (countEl) countEl.textContent = selectedIds.length;
+
+        var hasBlockedOrSevere = selectedIds.some(function (id) {
+          return isSevereComment(modState.selectedMap[id]);
+        });
+
+        if (approveBtn) {
+          approveBtn.disabled = hasBlockedOrSevere;
+        }
+        if (warnBox) {
+          warnBox.classList.toggle('is-visible', hasBlockedOrSevere);
+        }
+
+        var selectAll = document.getElementById('selectAllCommentsCheckbox');
+        if (selectAll) {
+          var pageItems = modState.items || [];
+          var allChecked = pageItems.length > 0 && pageItems.every(function (it) {
+            return Boolean(modState.selectedMap[String(it.id)]);
+          });
+          selectAll.checked = allChecked;
+        }
       }
 
-      tbody.innerHTML = comments.map(function(c, idx) {
-        var recipe = recipes.find(function(r) { return r.id === c.recipeId; });
-        var recipeTitle = recipe ? recipe.title : 'Công thức #' + c.recipeId;
+      function renderLoading() {
+        var tbody = document.getElementById('commentsTableBody');
+        if (!tbody) return;
+        tbody.innerHTML =
+          '<tr class="cm-mod-empty-row"><td colspan="9" class="text-center py-8">' +
+            '<span class="spinner"></span>' +
+            '<div class="text-xs text-secondary mt-2">Đang tải danh sách kiểm duyệt bình luận...</div>' +
+          '</td></tr>';
+      }
 
-        return `
-          <tr>
-            <td>${idx + 1}</td>
-            <td>
-              <div class="flex items-center gap-2">
-                <div class="user-avatar" style="width: 28px; height: 28px; font-size: 12px;">
-                  ${(c.userName || 'U').charAt(0).toUpperCase()}
-                </div>
-                <strong>${escapeHtml(c.userName || 'Người dùng')}</strong>
-              </div>
-            </td>
-            <td>
-              <a href="../recipe-detail.html?id=${c.recipeId}" class="text-primary font-semibold text-xs" target="_blank">
-                ${escapeHtml(recipeTitle)}
-              </a>
-            </td>
-            <td class="text-xs text-secondary max-w-md">"${escapeHtml(c.content)}"</td>
-            <td class="text-xs text-secondary">${timeAgo(c.createdAt)}</td>
-            <td>
-              <div class="flex items-center gap-1">
-                <a href="../recipe-detail.html?id=${c.recipeId}" class="btn btn-ghost btn-sm text-primary" title="Xem trên trang chi tiết" target="_blank">
-                  <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                </a>
-                <button type="button" class="btn btn-ghost btn-sm text-danger" title="Xóa bình luận" onclick="deleteAdminComment(${c.id})">
-                  <i class="fa-solid fa-trash"></i>
-                </button>
-              </div>
-            </td>
-          </tr>
-        `;
-      }).join('');
-    }
+      function renderTable() {
+        var tbody = document.getElementById('commentsTableBody');
+        var countEl = document.getElementById('totalCommentsCount');
+        var summaryEl = document.getElementById('commentsResultSummary');
+        var pagEl = document.getElementById('commentsPagination');
+        if (!tbody) return;
 
-    function deleteAdminComment(id) {
-      CookMateUI.showConfirm('Bạn có chắc muốn xóa bình luận này?', function() {
-        CookMateStorage.deleteComment(id).then(function(){
-          CookMateUI.showToast('Đã xóa bình luận thành công','success');renderCommentsTable();
-        }).catch(function(error){CookMateUI.showToast(error.message||'Không thể xóa bình luận.','error');});
-      });
-    }
+        var items = modState.items || [];
+        var total = Number(modState.total || 0);
+        var page = Number(modState.page || 1);
+        var limit = Number(modState.limit || 20);
+        var totalPages = Math.max(1, Number(modState.totalPages || 1));
+
+        if (countEl) countEl.textContent = total;
+        if (summaryEl) {
+          if (total === 0) {
+            summaryEl.textContent = 'Không có bình luận nào phù hợp bộ lọc';
+          } else {
+            var sIdx = (page - 1) * limit + 1;
+            var eIdx = Math.min(total, sIdx + items.length - 1);
+            summaryEl.textContent = 'Hiển thị ' + sIdx + '–' + eIdx + ' / tổng ' + total + ' bình luận';
+          }
+        }
+
+        if (items.length === 0) {
+          tbody.innerHTML =
+            '<tr class="cm-mod-empty-row"><td colspan="9">' +
+              (typeof CookMateUI !== 'undefined' && CookMateUI.createEmptyState
+                ? CookMateUI.createEmptyState('fa-comments', 'Không tìm thấy bình luận nào', 'Thử thay đổi bộ lọc trạng thái, nhóm chính sách hoặc từ khóa tìm kiếm.')
+                : '<div class="text-center py-6 text-secondary">Không tìm thấy bình luận nào</div>') +
+            '</td></tr>';
+          if (pagEl) pagEl.innerHTML = '';
+          syncBulkBar();
+          return;
+        }
+
+        tbody.innerHTML = items.map(function (c) {
+          var isChecked = Boolean(modState.selectedMap[String(c.id)]);
+          var catsHtml = c.categories.length
+            ? c.categories.map(function (cat) {
+                var catLabel = CATEGORY_LABELS[cat] || cat;
+                return '<span class="cm-cat-chip" title="' + safeText(catLabel) + '">' + safeText(catLabel) + '</span>';
+              }).join('')
+            : '<span class="text-xs text-light">An toàn</span>';
+
+          var approveLabel = isSevereComment(c) ? 'Duyệt ngoại lệ (yêu cầu lý do)' : 'Duyệt hiển thị';
+
+          var actionBtns = [];
+          actionBtns.push(
+            '<button type="button" class="btn btn-ghost btn-sm" data-mod-action="inspect" data-id="' + c.id + '" title="Xem chi tiết & kiểm duyệt">' +
+              '<i class="fa-solid fa-eye text-info"></i>' +
+            '</button>'
+          );
+          if (c.status !== 'APPROVED') {
+            actionBtns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-mod-action="approve" data-id="' + c.id + '" title="' + safeText(approveLabel) + '">' +
+                '<i class="fa-solid fa-check text-success"></i>' +
+              '</button>'
+            );
+          }
+          if (c.status !== 'REJECTED') {
+            actionBtns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-mod-action="reject" data-id="' + c.id + '" title="Từ chối bình luận">' +
+                '<i class="fa-solid fa-ban text-danger"></i>' +
+              '</button>'
+            );
+          }
+          if (c.status !== 'EDIT_REQUESTED' && c.status !== 'BLOCKED') {
+            actionBtns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-mod-action="request_edit" data-id="' + c.id + '" title="Yêu cầu người dùng chỉnh sửa">' +
+                '<i class="fa-solid fa-pen-to-square text-primary"></i>' +
+              '</button>'
+            );
+          }
+          if (c.status === 'HIDDEN' || c.status === 'REJECTED') {
+            actionBtns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-mod-action="restore" data-id="' + c.id + '" title="Khôi phục bình luận">' +
+                '<i class="fa-solid fa-rotate-left text-info"></i>' +
+              '</button>'
+            );
+          } else if (c.status !== 'BLOCKED') {
+            actionBtns.push(
+              '<button type="button" class="btn btn-ghost btn-sm" data-mod-action="hide" data-id="' + c.id + '" title="Tạm ẩn bình luận">' +
+                '<i class="fa-solid fa-eye-slash text-secondary"></i>' +
+              '</button>'
+            );
+          }
+          actionBtns.push(
+            '<button type="button" class="btn btn-ghost btn-sm" data-mod-action="history" data-id="' + c.id + '" title="Lịch sử kiểm duyệt">' +
+              '<i class="fa-solid fa-clock-rotate-left text-secondary"></i>' +
+            '</button>'
+          );
+          actionBtns.push(
+            '<button type="button" class="btn btn-ghost btn-sm text-danger" data-mod-action="delete" data-id="' + c.id + '" title="Xóa bình luận">' +
+              '<i class="fa-solid fa-trash"></i>' +
+            '</button>'
+          );
+
+          return (
+            '<tr data-comment-row-id="' + c.id + '">' +
+              '<td data-label="Chọn">' +
+                '<input type="checkbox" class="comment-row-checkbox" data-comment-id="' + c.id + '"' + (isChecked ? ' checked' : '') + ' aria-label="Chọn bình luận #' + c.id + '">' +
+              '</td>' +
+              '<td data-label="ID"><span class="badge badge-secondary font-mono">#' + c.id + '</span></td>' +
+              '<td data-label="Người gửi">' +
+                '<div class="cm-mod-user-cell">' +
+                  '<div class="flex items-center gap-2">' +
+                    '<div class="user-avatar" style="width:26px;height:26px;font-size:11px;flex-shrink:0;">' + safeText(String(c.userName || 'U').charAt(0).toUpperCase()) + '</div>' +
+                    '<strong class="text-xs">' + safeText(c.userName) + '</strong>' +
+                  '</div>' +
+                  (c.userEmail ? '<span class="text-xs text-secondary">' + safeText(c.userEmail) + '</span>' : '') +
+                  '<div>' +
+                    '<button type="button" class="btn btn-ghost btn-sm text-xs text-primary" style="padding:2px 6px;height:auto;" data-view-user-id="' + c.userId + '">' +
+                      '<i class="fa-solid fa-user"></i> Xem tài khoản #' + c.userId +
+                    '</button>' +
+                  '</div>' +
+                '</div>' +
+              '</td>' +
+              '<td data-label="Công thức">' +
+                '<a href="../recipe-detail.html?id=' + encodeURIComponent(c.recipeId) + '" class="text-primary font-semibold text-xs" target="_blank" rel="noopener">' +
+                  safeText(c.recipeTitle) + ' <i class="fa-solid fa-arrow-up-right-from-square"></i>' +
+                '</a>' +
+                '<div class="text-xs text-light">ID #' + c.recipeId + '</div>' +
+              '</td>' +
+              '<td data-label="Nội dung">' +
+                '<div class="cm-mod-content-preview" title="Nhấn Xem chi tiết để đọc toàn bộ">' + safeText(c.content) + '</div>' +
+                (c.isEdited ? '<span class="badge badge-info mt-1" style="font-size:10px;">Đã chỉnh sửa</span>' : '') +
+              '</td>' +
+              '<td data-label="Phân loại & Rủi ro">' +
+                '<div class="cm-mod-badges-wrap">' +
+                  severityBadgeHtml(c.severity) +
+                  aiDecisionBadgeHtml(c.aiDecision) +
+                '</div>' +
+                '<div class="cm-mod-badges-wrap mt-1">' + catsHtml + '</div>' +
+              '</td>' +
+              '<td data-label="Trạng thái">' +
+                statusBadgeHtml(c.status) +
+                (c.moderationNote ? '<div class="text-xs text-secondary mt-1" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + safeText(c.moderationNote) + '">' + safeText(c.moderationNote) + '</div>' : '') +
+              '</td>' +
+              '<td data-label="Thời gian" class="text-xs text-secondary">' + formatTs(c.createdAt) + '</td>' +
+              '<td data-label="Hành động" class="text-right">' +
+                '<div class="cm-mod-actions-cell">' + actionBtns.join('') + '</div>' +
+              '</td>' +
+            '</tr>'
+          );
+        }).join('');
+
+        if (pagEl) {
+          if (typeof CookMateUI !== 'undefined' && CookMateUI.createPagination) {
+            window.__cmCommentsGoPage = function (targetPage) {
+              var next = Math.max(1, Number(targetPage) || 1);
+              if (next === modState.page) return;
+              modState.page = next;
+              loadComments(false);
+            };
+            pagEl.innerHTML = CookMateUI.createPagination(page, totalPages, 'window.__cmCommentsGoPage');
+          } else {
+            pagEl.innerHTML = '';
+          }
+        }
+        syncBulkBar();
+      }
+
+      function fetchStats() {
+        if (!CookMateStorage || typeof CookMateStorage.getAdminCommentStats !== 'function') {
+          return Promise.resolve();
+        }
+        return CookMateStorage.getAdminCommentStats().then(function (data) {
+          if (data) {
+            modState.stats = data.stats || data;
+            renderStatsStrip();
+          }
+        }).catch(function () {});
+      }
+
+      function loadComments(alsoStats) {
+        if (!CookMateStorage || typeof CookMateStorage.getAdminComments !== 'function') {
+          showApiError('Hệ thống dữ liệu chưa sẵn sàng. Vui lòng tải lại trang.');
+          return Promise.resolve();
+        }
+        hideApiError();
+        renderLoading();
+
+        var params = {
+          q: modState.q.trim() || undefined,
+          status: modState.status || undefined,
+          category: modState.category || undefined,
+          severity: modState.severity || undefined,
+          ai_decision: modState.aiDecision || undefined,
+          recipe_id: modState.recipeId || undefined,
+          user_id: modState.userId || undefined,
+          date_from: modState.dateFrom || undefined,
+          date_to: modState.dateTo || undefined,
+          page: modState.page,
+          limit: modState.limit
+        };
+
+        var statsPromise = alsoStats ? fetchStats() : Promise.resolve();
+
+        return Promise.all([
+          CookMateStorage.getAdminComments(params),
+          statsPromise
+        ]).then(function (results) {
+          var data = results[0] || {};
+          var rawList = Array.isArray(data.comments) ? data.comments : (Array.isArray(data.items) ? data.items : []);
+          modState.items = rawList.map(normalizeCommentItem);
+          modState.total = Number(data.total != null ? data.total : rawList.length);
+          modState.page = Number(data.page || modState.page || 1);
+          modState.totalPages = Math.max(1, Number(data.totalPages || Math.ceil(modState.total / modState.limit) || 1));
+          if (data.stats) {
+            modState.stats = data.stats;
+          }
+          // Update selectedMap entries with fresh item snapshots while pruning unselected/removed? Keep current page sync.
+          modState.items.forEach(function (it) {
+            if (modState.selectedMap[String(it.id)]) {
+              modState.selectedMap[String(it.id)] = it;
+            }
+          });
+          renderStatsStrip();
+          renderTable();
+        }).catch(function (err) {
+          var msg = (err && err.message) || 'Không thể tải danh sách bình luận.';
+          showApiError(msg);
+          showToast(msg, 'error');
+          var tbody = document.getElementById('commentsTableBody');
+          if (tbody) {
+            tbody.innerHTML = '<tr class="cm-mod-empty-row"><td colspan="9" class="text-center py-8 text-danger">' + safeText(msg) + '</td></tr>';
+          }
+        });
+      }
+
+      function findComment(id) {
+        return (modState.items || []).find(function (c) { return String(c.id) === String(id); }) || null;
+      }
+
+      function closeModal() {
+        var m = document.getElementById('cookmate-modal');
+        if (m) m.remove();
+      }
+
+      function executeModerationAction(commentId, action, reason) {
+        var fnMap = {
+          approve: CookMateStorage.approveAdminComment,
+          reject: CookMateStorage.rejectAdminComment,
+          request_edit: CookMateStorage.requestEditAdminComment,
+          hide: CookMateStorage.hideAdminComment,
+          restore: CookMateStorage.restoreAdminComment
+        };
+        var fn = fnMap[action];
+        if (!fn) return Promise.reject(new Error('Hành động không hợp lệ.'));
+        return fn.call(CookMateStorage, commentId, reason || '');
+      }
+
+      function openActionReasonModal(item, action) {
+        if (!item) return;
+        var severe = isSevereComment(item);
+        var isExceptionApprove = action === 'approve' && severe;
+        var requireReason = isExceptionApprove || action === 'reject' || action === 'request_edit';
+        var minLen = isExceptionApprove ? 5 : (requireReason ? 3 : 0);
+
+        var titleMap = {
+          approve: isExceptionApprove ? 'Duyệt ngoại lệ bình luận #' + item.id : 'Duyệt hiển thị bình luận #' + item.id,
+          reject: 'Từ chối bình luận #' + item.id,
+          request_edit: 'Yêu cầu chỉnh sửa bình luận #' + item.id,
+          hide: 'Tạm ẩn bình luận #' + item.id,
+          restore: 'Khôi phục bình luận #' + item.id
+        };
+        var btnClassMap = {
+          approve: 'btn-success',
+          reject: 'btn-danger',
+          request_edit: 'btn-primary',
+          hide: 'btn-secondary',
+          restore: 'btn-info'
+        };
+        var labelMap = {
+          approve: isExceptionApprove ? 'Xác nhận Duyệt ngoại lệ' : 'Xác nhận Duyệt',
+          reject: 'Xác nhận Từ chối',
+          request_edit: 'Gửi yêu cầu chỉnh sửa',
+          hide: 'Xác nhận Tạm ẩn',
+          restore: 'Xác nhận Khôi phục'
+        };
+
+        var warnBanner = isExceptionApprove
+          ? '<div class="admin-alert admin-alert--warning mb-3"><i class="fa-solid fa-triangle-exclamation"></i><div>Bình luận này đang ở trạng thái <strong>' + safeText(statusLabelText(item.status)) + '</strong> hoặc mức rủi ro <strong>' + safeText(SEVERITY_LABELS[item.severity] || item.severity) + '</strong>. Bắt buộc nhập lý do ngoại lệ (tối thiểu 5 ký tự) để lưu nhật ký kiểm duyệt.</div></div>'
+          : '';
+
+        var content =
+          warnBanner +
+          '<div class="mb-3">' +
+            '<div class="text-xs text-secondary mb-1">Nội dung bình luận gốc:</div>' +
+            '<div class="cm-mod-original-box">' + safeText(item.content) + '</div>' +
+          '</div>' +
+          '<div class="form-group" style="margin-bottom:0;">' +
+            '<label class="form-label" for="modPromptReasonInput">' +
+              (requireReason ? ('Lý do / Ghi chú gửi kiểm duyệt <span class="required">*</span> (tối thiểu ' + minLen + ' ký tự)') : 'Ghi chú kiểm duyệt (tùy chọn)') +
+            '</label>' +
+            '<textarea id="modPromptReasonInput" class="form-textarea" rows="3" maxlength="500" placeholder="Nhập lý do rõ ràng (không chứa thông tin nhạy cảm)..."></textarea>' +
+            '<span class="form-error" id="modPromptReasonErr" style="display:none;"></span>' +
+          '</div>';
+
+        CookMateUI.showModal({
+          title: safeText(titleMap[action] || 'Kiểm duyệt bình luận'),
+          content: content,
+          footer:
+            '<button type="button" class="btn btn-secondary" id="modPromptCancelBtn">Hủy</button>' +
+            '<button type="button" class="btn ' + (btnClassMap[action] || 'btn-primary') + '" id="modPromptConfirmBtn">' + safeText(labelMap[action] || 'Xác nhận') + '</button>',
+          size: 'medium'
+        });
+
+        var reasonInp = document.getElementById('modPromptReasonInput');
+        var errEl = document.getElementById('modPromptReasonErr');
+        var cancelBtn = document.getElementById('modPromptCancelBtn');
+        var confirmBtn = document.getElementById('modPromptConfirmBtn');
+        if (reasonInp) reasonInp.focus();
+        if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+        if (confirmBtn) {
+          confirmBtn.addEventListener('click', function () {
+            var reason = reasonInp ? reasonInp.value.trim() : '';
+            if (requireReason && reason.length < minLen) {
+              if (errEl) {
+                errEl.textContent = 'Vui lòng nhập lý do tối thiểu ' + minLen + ' ký tự.';
+                errEl.style.display = 'block';
+              }
+              return;
+            }
+            if (errEl) errEl.style.display = 'none';
+            confirmBtn.disabled = true;
+            confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang xử lý...';
+            executeModerationAction(item.id, action, reason)
+              .then(function () {
+                delete modState.selectedMap[String(item.id)];
+                closeModal();
+                showToast('Đã cập nhật trạng thái bình luận #' + item.id + '.', 'success');
+                loadComments(true);
+              })
+              .catch(function (err) {
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = labelMap[action] || 'Xác nhận';
+                var msg = (err && err.message) || 'Không thể thực hiện thao tác kiểm duyệt.';
+                if (errEl) {
+                  errEl.textContent = msg;
+                  errEl.style.display = 'block';
+                }
+                showToast(msg, 'error');
+              });
+          });
+        }
+      }
+
+      function renderHistoryTimelineHtml(history) {
+        if (!Array.isArray(history) || history.length === 0) {
+          return '<p class="text-xs text-secondary">Chưa có nhật ký kiểm duyệt nào cho bình luận này.</p>';
+        }
+        return '<div class="cm-mod-history-list">' + history.map(function (h) {
+          var actorName = h.actorName || h.actor_name || (h.actorUserId ? ('Tài khoản #' + h.actorUserId) : 'Hệ thống');
+          var rawRole = String(h.actorRole || h.actor_role || 'system').toLowerCase();
+          var actorRole = ROLE_LABELS[rawRole] || rawRole;
+          var rawAction = String(h.actionType || h.action_type || '').toUpperCase();
+          var actionType = ACTION_TYPE_LABELS[rawAction] || rawAction || 'Cập nhật';
+          var beforeSt = h.beforeStatus || h.before_status || '';
+          var afterSt = h.afterStatus || h.after_status || '';
+          var reason = h.reason || '';
+          var ts = h.createdAt || h.created_at || '';
+          return (
+            '<div class="cm-mod-history-item">' +
+              '<div class="cm-mod-history-item__top">' +
+                '<div><strong>' + safeText(actionType) + '</strong> • <span class="text-xs text-secondary">' + safeText(actorName) + ' (' + safeText(actorRole) + ')</span></div>' +
+                '<span class="text-xs text-secondary">' + formatTs(ts) + '</span>' +
+              '</div>' +
+              '<div class="text-xs mb-1">' +
+                'Trạng thái: ' + (beforeSt ? statusBadgeHtml(beforeSt) : '<span class="badge badge-secondary">Mới tạo</span>') +
+                ' <i class="fa-solid fa-arrow-right mx-1"></i> ' +
+                (afterSt === 'DELETED' ? '<span class="cm-mod-badge cm-mod-badge--blocked">Đã xóa</span>' : statusBadgeHtml(afterSt || 'PENDING_REVIEW')) +
+              '</div>' +
+              (reason ? '<div class="text-xs text-secondary"><strong>Lý do:</strong> ' + safeText(reason) + '</div>' : '') +
+            '</div>'
+          );
+        }).join('') + '</div>';
+      }
+
+      function openInspectionModal(commentId, focusHistory) {
+        CookMateUI.showModal({
+          title: '<i class="fa-solid fa-shield-halved text-primary"></i> Chi tiết Kiểm duyệt Bình luận #' + safeText(commentId),
+          content: '<div class="text-center py-6"><span class="spinner"></span><div class="text-xs text-secondary mt-2">Đang tải hồ sơ kiểm duyệt &amp; lịch sử...</div></div>',
+          footer: '<button type="button" class="btn btn-secondary" id="inspectCloseBtn">Đóng</button>',
+          size: 'large'
+        });
+        var initClose = document.getElementById('inspectCloseBtn');
+        if (initClose) initClose.addEventListener('click', closeModal);
+
+        CookMateStorage.getAdminCommentDetail(commentId).then(function (data) {
+          var modalEl = document.getElementById('cookmate-modal');
+          if (!modalEl) return;
+          var item = normalizeCommentItem(data.comment || data);
+          var history = Array.isArray(data.history) ? data.history : [];
+          var modRes = item.moderationResult || {};
+          var ruleRes = modRes.rule_result || {};
+          var aiRes = modRes.ai_result || {};
+          var severe = isSevereComment(item);
+
+          var catsHtml = item.categories.length
+            ? item.categories.map(function (cat) {
+                return '<span class="cm-cat-chip">' + safeText(CATEGORY_LABELS[cat] || cat) + '</span>';
+              }).join(' ')
+            : '<span class="text-xs text-secondary">Không phát hiện nhóm vi phạm</span>';
+
+          var sourceLabel = SOURCE_LABELS[String(item.moderationSource || '').toLowerCase()] || item.moderationSource || 'Tự động';
+          var userStatusLabel = USER_STATUS_LABELS[String(item.userStatus || '').toLowerCase()] || item.userStatus || '';
+          var ruleDecisionLabel = AI_DECISION_LABELS[String(ruleRes.decision || '').toUpperCase()] || (ruleRes.decision ? String(ruleRes.decision) : 'Không phát hiện vi phạm');
+          var aiDecisionLabel = AI_DECISION_LABELS[String(aiRes.decision || item.aiDecision || '').toUpperCase()] || '—';
+          var ruleCatLabels = (ruleRes.categories || []).map(function (cat) { return CATEGORY_LABELS[cat] || cat; });
+
+          var bodyHtml =
+            '<div class="review-section">' +
+              '<h4 class="review-section__title"><i class="fa-solid fa-quote-left"></i> Nội dung bình luận gốc</h4>' +
+              '<div class="cm-mod-original-box">' + safeText(item.content) + '</div>' +
+              (item.normalizedComment ? (
+                '<details class="mt-2"><summary class="text-xs text-secondary" style="cursor:pointer;">Xem văn bản chuẩn hóa phân tích</summary>' +
+                '<div class="mt-1 p-2 text-xs font-mono" style="background:#F5F5F4;border-radius:8px;overflow-wrap:anywhere;">' + safeText(item.normalizedComment) + '</div></details>'
+              ) : '') +
+            '</div>' +
+
+            '<div class="review-section">' +
+              '<h4 class="review-section__title"><i class="fa-solid fa-user-tag"></i> Thông tin người gửi &amp; Công thức</h4>' +
+              '<div class="review-meta-grid">' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Người gửi</span><span class="review-meta-item__value">' + safeText(item.userName) + ' (#' + item.userId + ') ' +
+                  '<button type="button" class="btn btn-ghost btn-sm text-xs text-primary" id="inspectViewUserBtn" style="padding:1px 6px;height:auto;">Xem tài khoản</button></span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Email / Trạng thái tài khoản</span><span class="review-meta-item__value">' + safeText(item.userEmail || '—') + (userStatusLabel ? ' (' + safeText(userStatusLabel) + ')' : '') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Công thức</span><span class="review-meta-item__value">' +
+                  '<a href="../recipe-detail.html?id=' + encodeURIComponent(item.recipeId) + '" class="text-primary" target="_blank" rel="noopener">' + safeText(item.recipeTitle) + ' <i class="fa-solid fa-arrow-up-right-from-square"></i></a></span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Trạng thái hiện tại</span><span class="review-meta-item__value">' + statusBadgeHtml(item.status) + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Thời gian tạo</span><span class="review-meta-item__value">' + formatTs(item.createdAt) + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Người duyệt gần nhất</span><span class="review-meta-item__value">' + safeText(item.reviewerName || (item.reviewedBy ? 'Quản trị viên #' + item.reviewedBy : 'Chưa có')) + (item.reviewedAt ? ' • ' + formatTs(item.reviewedAt) : '') + '</span></div>' +
+              '</div>' +
+              (item.moderationNote ? '<div class="admin-alert admin-alert--info mt-3"><i class="fa-solid fa-note-sticky"></i><div><strong>Ghi chú kiểm duyệt hiện tại:</strong> ' + safeText(item.moderationNote) + '</div></div>' : '') +
+            '</div>' +
+
+            '<div class="review-section">' +
+              '<h4 class="review-section__title"><i class="fa-solid fa-robot"></i> Kết quả tiền kiểm tự động</h4>' +
+              '<div class="review-meta-grid mb-3">' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Nguồn kiểm duyệt</span><span class="review-meta-item__value">' + safeText(sourceLabel) + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Mức độ rủi ro</span><span class="review-meta-item__value">' + severityBadgeHtml(item.severity) + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Độ tin cậy</span><span class="review-meta-item__value">' + (item.confidence != null ? (item.confidence * 100).toFixed(1) + '%' : '—') + '</span></div>' +
+                '<div class="review-meta-item"><span class="review-meta-item__label">Đánh giá AI</span><span class="review-meta-item__value">' + (aiDecisionBadgeHtml(item.aiDecision) || '—') + '</span></div>' +
+              '</div>' +
+              '<div class="mb-2"><strong class="text-xs text-secondary uppercase">Nhóm vi phạm:</strong> <div class="cm-mod-badges-wrap mt-1">' + catsHtml + '</div></div>' +
+              (item.reasonSummary ? '<div class="text-xs text-secondary mb-3"><strong>Tóm tắt nhận định:</strong> ' + safeText(item.reasonSummary) + '</div>' : '') +
+              '<div class="cm-mod-layer-grid">' +
+                '<div class="cm-mod-layer-card">' +
+                  '<div class="font-bold mb-1"><i class="fa-solid fa-gavel text-primary"></i> Bộ lọc quy tắc</div>' +
+                  '<div>Kết luận: <strong>' + safeText(ruleDecisionLabel) + '</strong></div>' +
+                  '<div>Mức rủi ro: ' + severityBadgeHtml(ruleRes.severity || 'none') + '</div>' +
+                  '<div>Nhóm: ' + safeText(ruleCatLabels.join(', ') || 'Không') + '</div>' +
+                '</div>' +
+                '<div class="cm-mod-layer-card">' +
+                  '<div class="font-bold mb-1"><i class="fa-solid fa-wand-magic-sparkles text-primary"></i> Phân tích AI ngữ cảnh</div>' +
+                  '<div>Trạng thái AI: <strong>' + (aiRes.available ? 'Hoạt động bình thường' : 'Tạm gián đoạn') + '</strong></div>' +
+                  '<div>Đánh giá AI: <strong>' + safeText(aiDecisionLabel) + '</strong></div>' +
+                  '<div>Mức rủi ro: ' + severityBadgeHtml(aiRes.severity || 'none') + (aiRes.confidence != null ? (' • Độ tin cậy: <strong>' + (Number(aiRes.confidence) * 100).toFixed(1) + '%</strong>') : '') + '</div>' +
+                  (aiRes.reason_summary ? '<div class="text-xs text-secondary mt-1"><strong>Nhận xét AI:</strong> ' + safeText(aiRes.reason_summary) + '</div>' : '') +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="review-section" id="inspectActionSection">' +
+              '<h4 class="review-section__title"><i class="fa-solid fa-sliders"></i> Thao tác kiểm duyệt</h4>' +
+              (severe ? '<div class="admin-alert admin-alert--warning mb-3"><i class="fa-solid fa-triangle-exclamation"></i><div>Bình luận thuộc nhóm <strong>Bị chặn / Rủi ro cao</strong>. Nếu chọn <strong>Duyệt ngoại lệ</strong>, bắt buộc nhập lý do tối thiểu 5 ký tự.</div></div>' : '') +
+              '<div class="form-group" style="margin-bottom:10px;">' +
+                '<label class="form-label" for="inspectModalReason">Lý do / Ghi chú kiểm duyệt</label>' +
+                '<textarea id="inspectModalReason" class="form-textarea" rows="2" maxlength="500" placeholder="Nhập lý do (bắt buộc khi Duyệt ngoại lệ >= 5 ký tự, Từ chối / Yêu cầu sửa >= 3 ký tự)..."></textarea>' +
+                '<span class="form-error" id="inspectModalReasonErr" style="display:none;"></span>' +
+              '</div>' +
+              '<div class="flex flex-wrap gap-2" id="inspectModalActionBtns">' +
+                (item.status !== 'APPROVED' ? '<button type="button" class="btn btn-success btn-sm" data-inspect-act="approve"><i class="fa-solid fa-check"></i> ' + (severe ? 'Duyệt ngoại lệ' : 'Duyệt hiển thị') + '</button>' : '') +
+                (item.status !== 'REJECTED' ? '<button type="button" class="btn btn-danger btn-sm" data-inspect-act="reject"><i class="fa-solid fa-ban"></i> Từ chối</button>' : '') +
+                (item.status !== 'EDIT_REQUESTED' && item.status !== 'BLOCKED' ? '<button type="button" class="btn btn-primary btn-sm" data-inspect-act="request_edit"><i class="fa-solid fa-pen-to-square"></i> Yêu cầu sửa</button>' : '') +
+                ((item.status === 'HIDDEN' || item.status === 'REJECTED')
+                  ? '<button type="button" class="btn btn-info btn-sm" data-inspect-act="restore"><i class="fa-solid fa-rotate-left"></i> Khôi phục</button>'
+                  : (item.status !== 'BLOCKED' ? '<button type="button" class="btn btn-secondary btn-sm" data-inspect-act="hide"><i class="fa-solid fa-eye-slash"></i> Tạm ẩn</button>' : '')) +
+                '<button type="button" class="btn btn-ghost btn-sm text-danger" data-inspect-act="delete"><i class="fa-solid fa-trash"></i> Xóa bình luận</button>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="review-section" id="inspectHistorySection">' +
+              '<h4 class="review-section__title"><i class="fa-solid fa-clock-rotate-left"></i> Lịch sử kiểm duyệt (' + history.length + ')</h4>' +
+              renderHistoryTimelineHtml(history) +
+            '</div>';
+
+          var bodyEl = modalEl.querySelector('.modal-body');
+          var footerEl = modalEl.querySelector('.modal-footer');
+          if (bodyEl) bodyEl.innerHTML = bodyHtml;
+          if (footerEl) {
+            footerEl.innerHTML = '<button type="button" class="btn btn-secondary btn-sm" id="inspectDoneCloseBtn">Đóng</button>';
+            var doneBtn = footerEl.querySelector('#inspectDoneCloseBtn');
+            if (doneBtn) doneBtn.addEventListener('click', closeModal);
+          }
+
+          var viewUserBtn = modalEl.querySelector('#inspectViewUserBtn');
+          if (viewUserBtn) {
+            viewUserBtn.addEventListener('click', function () {
+              openUserSummaryModal(item.userId);
+            });
+          }
+
+          var actionWrap = modalEl.querySelector('#inspectModalActionBtns');
+          var reasonInp = modalEl.querySelector('#inspectModalReason');
+          var reasonErr = modalEl.querySelector('#inspectModalReasonErr');
+          if (actionWrap) {
+            actionWrap.addEventListener('click', function (ev) {
+              var btn = ev.target && ev.target.closest ? ev.target.closest('[data-inspect-act]') : null;
+              if (!btn) return;
+              var act = btn.getAttribute('data-inspect-act');
+              if (act === 'delete') {
+                confirmDeleteComment(item.id);
+                return;
+              }
+              var reason = reasonInp ? reasonInp.value.trim() : '';
+              if (act === 'approve' && severe && reason.length < 5) {
+                if (reasonErr) {
+                  reasonErr.textContent = 'Duyệt ngoại lệ bình luận Bị chặn / rủi ro cao bắt buộc nhập lý do tối thiểu 5 ký tự.';
+                  reasonErr.style.display = 'block';
+                }
+                if (reasonInp) reasonInp.focus();
+                return;
+              }
+              if ((act === 'reject' || act === 'request_edit') && reason.length < 3) {
+                if (reasonErr) {
+                  reasonErr.textContent = 'Vui lòng nhập lý do tối thiểu 3 ký tự.';
+                  reasonErr.style.display = 'block';
+                }
+                if (reasonInp) reasonInp.focus();
+                return;
+              }
+              if (reasonErr) reasonErr.style.display = 'none';
+              btn.disabled = true;
+              executeModerationAction(item.id, act, reason)
+                .then(function () {
+                  delete modState.selectedMap[String(item.id)];
+                  showToast('Đã cập nhật trạng thái bình luận #' + item.id + '.', 'success');
+                  closeModal();
+                  loadComments(true);
+                })
+                .catch(function (err) {
+                  btn.disabled = false;
+                  var msg = (err && err.message) || 'Thao tác thất bại.';
+                  if (reasonErr) {
+                    reasonErr.textContent = msg;
+                    reasonErr.style.display = 'block';
+                  }
+                  showToast(msg, 'error');
+                });
+            });
+          }
+
+          if (focusHistory) {
+            var histSec = modalEl.querySelector('#inspectHistorySection');
+            if (histSec && histSec.scrollIntoView) histSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        }).catch(function (err) {
+          var modalEl = document.getElementById('cookmate-modal');
+          if (!modalEl) return;
+          var bodyEl = modalEl.querySelector('.modal-body');
+          if (bodyEl) {
+            bodyEl.innerHTML = '<div class="admin-alert admin-alert--error"><i class="fa-solid fa-triangle-exclamation"></i><div>' + safeText((err && err.message) || 'Không thể tải chi tiết bình luận.') + '</div></div>';
+          }
+        });
+      }
+
+      function openUserSummaryModal(userId) {
+        if (!userId) return;
+        CookMateUI.showModal({
+          title: '<i class="fa-solid fa-user text-primary"></i> Hồ sơ Tài khoản #' + safeText(userId),
+          content: '<div class="text-center py-6"><span class="spinner"></span><div class="text-xs text-secondary mt-2">Đang tải thông tin người dùng...</div></div>',
+          footer: '<button type="button" class="btn btn-secondary btn-sm" id="userModalCloseBtn">Đóng</button>',
+          size: 'medium'
+        });
+        var initClose = document.getElementById('userModalCloseBtn');
+        if (initClose) initClose.addEventListener('click', closeModal);
+
+        CookMateStorage.getAdminUserDetail(userId).then(function (data) {
+          var modalEl = document.getElementById('cookmate-modal');
+          if (!modalEl) return;
+          var u = data.user || data || {};
+          var stats = u.commentStats || data.commentStats || data.stats || {};
+          var totalComments = stats.total != null ? Number(stats.total) : (stats.totalComments != null ? Number(stats.totalComments) : (u.commentCount != null ? Number(u.commentCount) : null));
+          var blockedComments = stats.BLOCKED != null ? Number(stats.BLOCKED) : (stats.blockedComments != null ? Number(stats.blockedComments) : null);
+          var approvedComments = stats.APPROVED != null ? Number(stats.APPROVED) : null;
+          var pendingComments = (stats.PENDING_REVIEW != null || stats.FLAGGED_REVIEW != null)
+            ? (Number(stats.PENDING_REVIEW || 0) + Number(stats.FLAGGED_REVIEW || 0))
+            : null;
+          var statsParts = ['Tổng: ' + (totalComments != null && isFinite(totalComments) ? safeText(totalComments) : '—')];
+          if (approvedComments != null && isFinite(approvedComments)) statsParts.push('Đã duyệt: ' + safeText(approvedComments));
+          if (pendingComments != null && isFinite(pendingComments)) statsParts.push('Chờ/Kiểm tra: ' + safeText(pendingComments));
+          if (blockedComments != null && isFinite(blockedComments)) statsParts.push('Bị chặn: ' + safeText(blockedComments));
+          var roleText = ROLE_LABELS[String(u.role || 'member').toLowerCase()] || (u.role || 'Thành viên');
+          var statusText = USER_STATUS_LABELS[String(u.status || 'active').toLowerCase()] || (u.status || 'Đang hoạt động');
+          var recipeCountText = u.recipeCount != null ? (safeText(u.recipeCount) + ' công thức') : '0 công thức';
+          var recentList = Array.isArray(u.recentComments) ? u.recentComments : [];
+          var recentHtml = recentList.length
+            ? '<div class="cm-mod-user-recent">' +
+                '<div class="text-xs font-bold text-secondary uppercase">Bình luận gần đây (' + recentList.length + ')</div>' +
+                recentList.slice(0, 5).map(function (rc) {
+                  return (
+                    '<div class="cm-mod-user-recent__item">' +
+                      '<div class="cm-mod-user-recent__top">' +
+                        '<strong class="text-xs">' + safeText(rc.recipeTitle || ('Công thức #' + rc.recipeId)) + '</strong>' +
+                        statusBadgeHtml(rc.status) +
+                      '</div>' +
+                      '<div class="text-xs" style="color:#292524;overflow-wrap:anywhere;">' + safeText(rc.content || '') + '</div>' +
+                      '<div class="text-xs text-light mt-1">' + formatTs(rc.createdAt) + '</div>' +
+                    '</div>'
+                  );
+                }).join('') +
+              '</div>'
+            : '';
+
+          var html =
+            '<div class="review-meta-grid">' +
+              '<div class="review-meta-item"><span class="review-meta-item__label">Mã tài khoản</span><span class="review-meta-item__value">#' + safeText(u.id || userId) + '</span></div>' +
+              '<div class="review-meta-item"><span class="review-meta-item__label">Họ tên</span><span class="review-meta-item__value">' + safeText(u.name || '—') + '</span></div>' +
+              '<div class="review-meta-item"><span class="review-meta-item__label">Email</span><span class="review-meta-item__value">' + safeText(u.email || '—') + '</span></div>' +
+              '<div class="review-meta-item"><span class="review-meta-item__label">Vai trò &amp; Trạng thái</span><span class="review-meta-item__value">' + safeText(roleText) + ' • ' + safeText(statusText) + '</span></div>' +
+              '<div class="review-meta-item"><span class="review-meta-item__label">Ngày tham gia</span><span class="review-meta-item__value">' + formatTs(u.createdAt || u.joinDate) + '</span></div>' +
+              '<div class="review-meta-item"><span class="review-meta-item__label">Công thức đã đăng</span><span class="review-meta-item__value">' + recipeCountText + '</span></div>' +
+              '<div class="review-meta-item" style="grid-column:1 / -1;"><span class="review-meta-item__label">Thống kê bình luận</span><span class="review-meta-item__value">' + statsParts.join(' • ') + '</span></div>' +
+            '</div>' +
+            (u.bio ? '<div class="mt-3 text-xs text-secondary"><strong>Giới thiệu:</strong> ' + safeText(u.bio) + '</div>' : '') +
+            recentHtml;
+
+          var bodyEl = modalEl.querySelector('.modal-body');
+          if (bodyEl) bodyEl.innerHTML = html;
+          var footerEl = modalEl.querySelector('.modal-footer');
+          if (footerEl) {
+            footerEl.innerHTML =
+              '<button type="button" class="btn btn-primary btn-sm" id="filterByThisUserBtn"><i class="fa-solid fa-filter"></i> Lọc bình luận của người này</button>' +
+              '<button type="button" class="btn btn-secondary btn-sm" id="userModalDoneBtn">Đóng</button>';
+            var closeB = footerEl.querySelector('#userModalDoneBtn');
+            var filterB = footerEl.querySelector('#filterByThisUserBtn');
+            if (closeB) closeB.addEventListener('click', closeModal);
+            if (filterB) {
+              filterB.addEventListener('click', function () {
+                closeModal();
+                modState.userId = String(u.id || userId);
+                modState.page = 1;
+                var uidInput = document.getElementById('filterCommentUserId');
+                if (uidInput) uidInput.value = modState.userId;
+                loadComments(false);
+              });
+            }
+          }
+        }).catch(function (err) {
+          var modalEl = document.getElementById('cookmate-modal');
+          if (!modalEl) return;
+          var bodyEl = modalEl.querySelector('.modal-body');
+          if (bodyEl) {
+            bodyEl.innerHTML = '<div class="admin-alert admin-alert--error"><i class="fa-solid fa-triangle-exclamation"></i><div>' + safeText((err && err.message) || 'Không thể tải thông tin tài khoản.') + '</div></div>';
+          }
+        });
+      }
+
+      function confirmDeleteComment(id) {
+        CookMateUI.showConfirm('Bạn có chắc muốn xóa vĩnh viễn bình luận #' + id + '? Nhật ký kiểm duyệt vẫn được bảo toàn.', function () {
+          CookMateStorage.deleteComment(id).then(function () {
+            delete modState.selectedMap[String(id)];
+            showToast('Đã xóa bình luận #' + id + '.', 'success');
+            loadComments(true);
+          }).catch(function (err) {
+            showToast((err && err.message) || 'Không thể xóa bình luận.', 'error');
+          });
+        });
+      }
+
+      function handleBulkAction(action) {
+        var ids = Object.keys(modState.selectedMap).map(function (k) { return Number(k); }).filter(Boolean);
+        if (!ids.length) return;
+
+        if (action === 'approve') {
+          var hasSevere = ids.some(function (id) { return isSevereComment(modState.selectedMap[String(id)]); });
+          if (hasSevere) {
+            showToast('Không được phép duyệt hàng loạt bình luận Bị chặn hoặc rủi ro cao/nghiêm trọng.', 'error');
+            return;
+          }
+          CookMateUI.showConfirm('Duyệt hiển thị công khai ' + ids.length + ' bình luận đã chọn?', function () {
+            CookMateStorage.bulkAdminComments({ action: 'approve', commentIds: ids, reason: 'Duyệt hàng loạt từ bảng kiểm duyệt' })
+              .then(function () {
+                modState.selectedMap = {};
+                showToast('Đã duyệt ' + ids.length + ' bình luận.', 'success');
+                loadComments(true);
+              })
+              .catch(function (err) {
+                showToast((err && err.message) || 'Duyệt hàng loạt thất bại.', 'error');
+              });
+          });
+          return;
+        }
+
+        var isReject = action === 'reject';
+        CookMateUI.showModal({
+          title: isReject ? ('Từ chối hàng loạt (' + ids.length + ' bình luận)') : ('Tạm ẩn hàng loạt (' + ids.length + ' bình luận)'),
+          content:
+            '<div class="form-group" style="margin-bottom:0;">' +
+              '<label class="form-label" for="bulkReasonInput">' + (isReject ? 'Lý do từ chối <span class="required">*</span> (tối thiểu 3 ký tự)' : 'Lý do tạm ẩn (tùy chọn)') + '</label>' +
+              '<textarea id="bulkReasonInput" class="form-textarea" rows="3" maxlength="500" placeholder="Nhập lý do áp dụng cho các bình luận đã chọn..."></textarea>' +
+              '<span class="form-error" id="bulkReasonErr" style="display:none;"></span>' +
+            '</div>',
+          footer:
+            '<button type="button" class="btn btn-secondary" id="bulkCancelBtn">Hủy</button>' +
+            '<button type="button" class="btn ' + (isReject ? 'btn-danger' : 'btn-secondary') + '" id="bulkConfirmBtn">Xác nhận</button>',
+          size: 'small'
+        });
+
+        var cancelB = document.getElementById('bulkCancelBtn');
+        var confirmB = document.getElementById('bulkConfirmBtn');
+        var reasonI = document.getElementById('bulkReasonInput');
+        var errE = document.getElementById('bulkReasonErr');
+        if (reasonI) reasonI.focus();
+        if (cancelB) cancelB.addEventListener('click', closeModal);
+        if (confirmB) {
+          confirmB.addEventListener('click', function () {
+            var reason = reasonI ? reasonI.value.trim() : '';
+            if (isReject && reason.length < 3) {
+              if (errE) {
+                errE.textContent = 'Vui lòng nhập lý do từ chối tối thiểu 3 ký tự.';
+                errE.style.display = 'block';
+              }
+              return;
+            }
+            confirmB.disabled = true;
+            CookMateStorage.bulkAdminComments({ action: action, commentIds: ids, reason: reason })
+              .then(function () {
+                modState.selectedMap = {};
+                closeModal();
+                showToast('Đã xử lý hàng loạt ' + ids.length + ' bình luận.', 'success');
+                loadComments(true);
+              })
+              .catch(function (err) {
+                confirmB.disabled = false;
+                var msg = (err && err.message) || 'Thao tác hàng loạt thất bại.';
+                if (errE) {
+                  errE.textContent = msg;
+                  errE.style.display = 'block';
+                }
+                showToast(msg, 'error');
+              });
+          });
+        }
+      }
+
+      function bindPageEvents() {
+        var statsStrip = document.getElementById('commentStatsStrip');
+        if (statsStrip) {
+          statsStrip.addEventListener('click', function (ev) {
+            var card = ev.target && ev.target.closest ? ev.target.closest('[data-kpi-filter]') : null;
+            if (!card) return;
+            var tag = card.getAttribute('data-kpi-filter');
+            var statusSel = document.getElementById('filterCommentStatus');
+            var aiSel = document.getElementById('filterAiDecision');
+            if (tag === 'all') {
+              modState.status = '';
+              modState.aiDecision = '';
+            } else if (tag.indexOf('status:') === 0) {
+              modState.status = tag.slice(7);
+              modState.aiDecision = '';
+            } else if (tag.indexOf('ai:') === 0) {
+              modState.status = '';
+              modState.aiDecision = tag.slice(3);
+            }
+            if (statusSel) statusSel.value = modState.status;
+            if (aiSel) aiSel.value = modState.aiDecision;
+            modState.page = 1;
+            loadComments(false);
+          });
+        }
+
+        var searchInp = document.getElementById('commentSearchInput');
+        if (searchInp) {
+          searchInp.addEventListener('input', function () {
+            clearTimeout(modState.searchTimer);
+            var val = searchInp.value;
+            modState.searchTimer = setTimeout(function () {
+              modState.q = val;
+              modState.page = 1;
+              loadComments(false);
+            }, 280);
+          });
+          searchInp.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Enter') {
+              ev.preventDefault();
+              clearTimeout(modState.searchTimer);
+              modState.q = searchInp.value;
+              modState.page = 1;
+              loadComments(false);
+            }
+          });
+        }
+
+        var bindSelect = function (id, field) {
+          var el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener('change', function () {
+            modState[field] = el.value || '';
+            modState.page = 1;
+            loadComments(false);
+          });
+        };
+        bindSelect('filterCommentStatus', 'status');
+        bindSelect('filterCommentCategory', 'category');
+        bindSelect('filterCommentSeverity', 'severity');
+        bindSelect('filterAiDecision', 'aiDecision');
+        bindSelect('filterCommentDateFrom', 'dateFrom');
+        bindSelect('filterCommentDateTo', 'dateTo');
+
+        var bindNumFilter = function (id, field) {
+          var el = document.getElementById(id);
+          if (!el) return;
+          el.addEventListener('change', function () {
+            modState[field] = el.value.trim();
+            modState.page = 1;
+            loadComments(false);
+          });
+        };
+        bindNumFilter('filterCommentRecipeId', 'recipeId');
+        bindNumFilter('filterCommentUserId', 'userId');
+
+        var clearBtn = document.getElementById('btnClearCommentFilters');
+        if (clearBtn) {
+          clearBtn.addEventListener('click', function () {
+            modState.q = '';
+            modState.status = '';
+            modState.category = '';
+            modState.severity = '';
+            modState.aiDecision = '';
+            modState.recipeId = '';
+            modState.userId = '';
+            modState.dateFrom = '';
+            modState.dateTo = '';
+            modState.page = 1;
+            ['commentSearchInput', 'filterCommentStatus', 'filterCommentCategory', 'filterCommentSeverity',
+             'filterAiDecision', 'filterCommentRecipeId', 'filterCommentUserId', 'filterCommentDateFrom', 'filterCommentDateTo'
+            ].forEach(function (id) {
+              var el = document.getElementById(id);
+              if (el) el.value = '';
+            });
+            loadComments(false);
+          });
+        }
+
+        var refreshBtn = document.getElementById('btnRefreshComments');
+        if (refreshBtn) refreshBtn.addEventListener('click', function () { loadComments(true); });
+        var hdrRefreshBtn = document.getElementById('btnHeaderRefreshComments');
+        if (hdrRefreshBtn) hdrRefreshBtn.addEventListener('click', function () { loadComments(true); });
+        var dismissAlertBtn = document.getElementById('btnDismissCommentAlert');
+        if (dismissAlertBtn) dismissAlertBtn.addEventListener('click', hideApiError);
+
+        var selectAll = document.getElementById('selectAllCommentsCheckbox');
+        if (selectAll) {
+          selectAll.addEventListener('change', function () {
+            var checked = Boolean(selectAll.checked);
+            (modState.items || []).forEach(function (it) {
+              if (checked) modState.selectedMap[String(it.id)] = it;
+              else delete modState.selectedMap[String(it.id)];
+            });
+            document.querySelectorAll('#commentsTableBody .comment-row-checkbox').forEach(function (cb) {
+              cb.checked = checked;
+            });
+            syncBulkBar();
+          });
+        }
+
+        var bulkApprove = document.getElementById('btnBulkApproveComments');
+        var bulkReject = document.getElementById('btnBulkRejectComments');
+        var bulkHide = document.getElementById('btnBulkHideComments');
+        var bulkClear = document.getElementById('btnBulkClearSelection');
+        if (bulkApprove) bulkApprove.addEventListener('click', function () { handleBulkAction('approve'); });
+        if (bulkReject) bulkReject.addEventListener('click', function () { handleBulkAction('reject'); });
+        if (bulkHide) bulkHide.addEventListener('click', function () { handleBulkAction('hide'); });
+        if (bulkClear) {
+          bulkClear.addEventListener('click', function () {
+            modState.selectedMap = {};
+            document.querySelectorAll('#commentsTableBody .comment-row-checkbox').forEach(function (cb) { cb.checked = false; });
+            syncBulkBar();
+          });
+        }
+
+        var tbody = document.getElementById('commentsTableBody');
+        if (tbody) {
+          tbody.addEventListener('change', function (ev) {
+            var cb = ev.target && ev.target.closest ? ev.target.closest('.comment-row-checkbox') : null;
+            if (!cb) return;
+            var id = cb.getAttribute('data-comment-id');
+            var item = findComment(id);
+            if (cb.checked && item) modState.selectedMap[String(id)] = item;
+            else delete modState.selectedMap[String(id)];
+            syncBulkBar();
+          });
+
+          tbody.addEventListener('click', function (ev) {
+            var userBtn = ev.target && ev.target.closest ? ev.target.closest('[data-view-user-id]') : null;
+            if (userBtn) {
+              openUserSummaryModal(Number(userBtn.getAttribute('data-view-user-id')));
+              return;
+            }
+            var actBtn = ev.target && ev.target.closest ? ev.target.closest('[data-mod-action]') : null;
+            if (!actBtn) return;
+            var action = actBtn.getAttribute('data-mod-action');
+            var id = Number(actBtn.getAttribute('data-id'));
+            var item = findComment(id);
+            if (action === 'inspect') {
+              openInspectionModal(id, false);
+            } else if (action === 'history') {
+              openInspectionModal(id, true);
+            } else if (action === 'delete') {
+              confirmDeleteComment(id);
+            } else if (action === 'approve' && item && !isSevereComment(item)) {
+              actBtn.disabled = true;
+              executeModerationAction(id, 'approve', '')
+                .then(function () {
+                  delete modState.selectedMap[String(id)];
+                  showToast('Đã duyệt bình luận #' + id + '.', 'success');
+                  loadComments(true);
+                })
+                .catch(function (err) {
+                  actBtn.disabled = false;
+                  showToast((err && err.message) || 'Không thể duyệt bình luận.', 'error');
+                });
+            } else if (item) {
+              openActionReasonModal(item, action);
+            }
+          });
+        }
+      }
+
+      function init() {
+        if (!checkAdminAuth()) return;
+        updatePendingBadge();
+        bindPageEvents();
+        if (window.AdminShell && Array.isArray(window.AdminShell._pageCleanups)) {
+          window.AdminShell._pageCleanups.push(function () {
+            clearTimeout(modState.searchTimer);
+            try { delete window.__cmCommentsGoPage; } catch (e) { window.__cmCommentsGoPage = undefined; }
+          });
+        }
+        loadComments(true);
+      }
+
+      document.addEventListener('DOMContentLoaded', init);
+    })();
   </script>
 </body>
 </html>

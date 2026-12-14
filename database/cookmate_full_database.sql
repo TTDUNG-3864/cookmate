@@ -192,6 +192,22 @@ CREATE TABLE IF NOT EXISTS `comments` (
   CONSTRAINT `fk_comments_user` FOREIGN KEY (`user_id`) REFERENCES `users`(`user_id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Bảng bình luận và đánh giá sao công thức món ăn';
 
+CREATE TABLE IF NOT EXISTS `recipe_ratings` (
+  `rating_id` INT NOT NULL AUTO_INCREMENT,
+  `recipe_id` INT NOT NULL,
+  `user_id` INT NOT NULL,
+  `rating` TINYINT NOT NULL,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`rating_id`),
+  UNIQUE KEY `uq_recipe_ratings_recipe_user` (`recipe_id`, `user_id`),
+  KEY `ix_recipe_ratings_recipe` (`recipe_id`),
+  KEY `ix_recipe_ratings_user` (`user_id`),
+  CONSTRAINT `fk_recipe_ratings_recipe` FOREIGN KEY (`recipe_id`) REFERENCES `recipes` (`recipe_id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_recipe_ratings_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE,
+  CONSTRAINT `chk_recipe_ratings_range` CHECK (`rating` BETWEEN 1 AND 5)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Bảng đánh giá sao của người dùng (1 đánh giá/người/công thức)';
+
 CREATE TABLE IF NOT EXISTS `chat_sessions` (
   `session_id` VARCHAR(64) NOT NULL,
   `user_id` INT NULL,
@@ -8924,6 +8940,22 @@ FROM `recipes` r
 LEFT JOIN `categories` c ON c.`category_id` = r.`category_id`
 WHERE r.`status` = 'APPROVED'
 ORDER BY r.`recipe_id` ASC;
+
+INSERT IGNORE INTO `recipe_ratings` (`recipe_id`, `user_id`, `rating`, `created_at`, `updated_at`)
+SELECT c.`recipe_id`, c.`user_id`, c.`rating`, c.`created_at`, c.`created_at`
+FROM `comments` c
+JOIN `recipes` r ON r.`recipe_id` = c.`recipe_id`
+WHERE c.`rating` BETWEEN 1 AND 5
+  AND (r.`created_by` IS NULL OR c.`user_id` <> r.`created_by`);
+
+UPDATE `recipes` r
+LEFT JOIN (
+  SELECT `recipe_id`, COUNT(*) AS `cnt`, ROUND(AVG(`rating`), 2) AS `avg_rating`
+  FROM `recipe_ratings`
+  GROUP BY `recipe_id`
+) agg ON agg.`recipe_id` = r.`recipe_id`
+SET r.`review_count` = COALESCE(agg.`cnt`, 0),
+    r.`rating` = COALESCE(agg.`avg_rating`, 0.00);
 
 UPDATE `categories` c SET `recipe_count` = (
   SELECT COUNT(*) FROM `recipes` r WHERE r.`category_id` = c.`category_id` AND r.`status` = 'APPROVED'

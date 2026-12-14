@@ -1427,6 +1427,189 @@ body.kitchen-mode-active .step-badge {
 }
 
 /* -------------------------------------------------------------
+   3.5. RATING SECTION (Đánh giá công thức)
+   ------------------------------------------------------------- */
+.detail-rating-card {
+  background-color: var(--bg-white);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border-light);
+  box-shadow: var(--shadow-sm);
+  padding: var(--space-6);
+  margin-bottom: var(--space-8);
+}
+
+@media (min-width: 768px) {
+  .detail-rating-card {
+    padding: var(--space-8);
+  }
+}
+
+.rating-panel-body {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-6);
+  align-items: center;
+}
+
+@media (min-width: 768px) {
+  .rating-panel-body {
+    grid-template-columns: minmax(220px, 0.9fr) 1.4fr;
+  }
+}
+
+.rating-summary-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(135deg, #FFFBEB 0%, #FFF7ED 100%);
+  border: 1px solid #FDE68A;
+}
+
+.rating-summary-score {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.rating-summary-score strong {
+  font-size: 2.25rem;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1;
+}
+
+.rating-summary-score span {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.rating-summary-stars .fa-star,
+.rating-summary-stars .fa-star-half-stroke,
+.rating-summary-stars .star-filled {
+  color: var(--color-rating);
+  font-size: 1.125rem;
+}
+
+.rating-summary-stars .star-empty {
+  color: var(--color-rating-empty);
+  font-size: 1.125rem;
+}
+
+.rating-summary-count {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.rating-action-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.rating-picker-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.rating-picker-label {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0;
+}
+
+.rate-stars-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rate-star-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background-color: var(--bg-white);
+  color: var(--color-rating-empty);
+  font-size: 1.35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.rate-star-btn:hover,
+.rate-star-btn.is-hover,
+.rate-star-btn.is-active {
+  color: var(--color-rating);
+  border-color: #FCD34D;
+  background-color: #FFFBEB;
+  transform: translateY(-1px);
+}
+
+.rate-star-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.rating-picker-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.rating-picker-hint {
+  font-size: 0.875rem;
+  color: var(--text-secondary);
+}
+
+.rating-state-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.rating-state-notice--info {
+  background-color: #F0FDF4;
+  border: 1px solid #BBF7D0;
+  color: #166534;
+}
+
+.rating-state-notice--warning {
+  background-color: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+}
+
+.rating-state-notice--muted {
+  background-color: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+/* -------------------------------------------------------------
    4. COMMENTS SECTION (Card Bình luận & Hỏi đáp)
    ------------------------------------------------------------- */
 .detail-comments-card {
@@ -1551,6 +1734,54 @@ body.kitchen-mode-active .step-badge {
 .related-section {
   margin-top: var(--space-10);
   margin-bottom: var(--space-12);
+}
+
+.related-section .related-grid {
+  grid-template-columns: 1fr;
+}
+
+.related-section .related-grid > .empty-state,
+.related-section .related-grid > .related-error-state {
+  grid-column: 1 / -1;
+}
+
+.related-error-state {
+  width: 100%;
+  max-width: 520px;
+  margin: var(--space-4) auto;
+  padding: var(--space-8) var(--space-6);
+  border-radius: var(--radius-xl);
+  background-color: var(--bg-white);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+}
+
+.related-error-state__icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-full);
+  background-color: var(--warning-light);
+  color: #B45309;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+}
+
+.related-error-state__message {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--text-secondary);
+  line-height: 1.55;
+  max-width: 400px;
+  overflow-wrap: anywhere;
 }
 
 
@@ -3054,6 +3285,7 @@ body.kitchen-mode-active .step-badge {
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  position: relative;
   gap: 8px;
   background-color: #FFFDF9;
   border: 1px solid var(--border, #E7E5E4);
@@ -3065,6 +3297,7 @@ body.kitchen-mode-active .step-badge {
 }
 
 .recipe-form .ingredient-row.has-nutrition-ui:focus-within {
+  z-index: 40;
   border-color: var(--primary, #E85D2A);
   box-shadow: 0 3px 12px rgba(232, 93, 42, 0.08);
 }
@@ -3104,6 +3337,40 @@ body.kitchen-mode-active .step-badge {
 .ingredient-name-wrap .ingredient-name {
   width: 100%;
   box-sizing: border-box;
+  padding-right: 36px;
+}
+
+.cm-ing-toggle-btn {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-light, #A8A29E);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, transform 180ms ease;
+}
+
+.cm-ing-toggle-btn:hover {
+  color: var(--primary, #E85D2A);
+  background-color: #FFF7ED;
+}
+
+.cm-ing-toggle-btn.is-open i {
+  transform: rotate(180deg);
+  color: var(--primary, #E85D2A);
+}
+
+.cm-ing-toggle-btn i {
+  font-size: 0.72rem;
+  transition: transform 180ms ease;
 }
 
 .ingredient-row__main .ingredient-amount {
@@ -3176,26 +3443,73 @@ body.kitchen-mode-active .step-badge {
   color: #FFFFFF;
 }
 
-/* Autocomplete Dropdown */
+/* Autocomplete Dropdown (Compact Light 2-Column Popover) */
 .cm-ing-dropdown {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   left: 0;
-  right: 0;
+  width: max(100%, 420px);
+  max-width: min(460px, calc(100vw - 32px));
   z-index: var(--z-dropdown, 1000);
   background: #FFFFFF;
-  border: 1px solid var(--border, #E7E5E4);
-  border-radius: 12px;
-  box-shadow: 0 12px 28px rgba(41, 37, 36, 0.14);
-  max-height: 280px;
-  overflow-y: auto;
-  padding: 6px;
+  border: 1px solid #E7E5E4;
+  border-radius: 14px;
+  box-shadow: 0 14px 32px rgba(41, 37, 36, 0.14), 0 2px 6px rgba(41, 37, 36, 0.05);
+  overflow: hidden;
+  padding: 0;
   box-sizing: border-box;
+}
+
+.cm-ing-dropdown__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #FFFBF7;
+  border-bottom: 1px solid #F3EAE1;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text, #292524);
+}
+
+.cm-ing-dropdown__header i {
+  color: var(--primary, #E85D2A);
+  margin-right: 4px;
+}
+
+.cm-ing-dropdown__hint {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--text-secondary, #78716C);
+}
+
+.cm-ing-dropdown__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px;
+  max-height: 224px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #D6D3D1 transparent;
+}
+
+@media (max-width: 639px) {
+  .cm-ing-dropdown {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .cm-ing-dropdown__grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .cm-ing-dropdown__state,
 .cm-ing-dropdown__empty {
-  padding: 10px 12px;
+  padding: 12px 14px;
   font-size: 0.8125rem;
   color: var(--text-secondary, #78716C);
   display: flex;
@@ -3206,39 +3520,41 @@ body.kitchen-mode-active .step-badge {
 .cm-ing-dropdown__state--error {
   color: #B45309;
   background: #FFFBEB;
+  margin: 8px;
   border-radius: 8px;
 }
 
 .cm-ing-dropdown__item {
   width: 100%;
   text-align: left;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 8px;
+  background: #FAFAF9;
+  border: 1px solid #F0ECE8;
+  border-radius: 10px;
   padding: 8px 10px;
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   font-family: inherit;
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  min-width: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
 }
 
 .cm-ing-dropdown__item:hover,
 .cm-ing-dropdown__item.is-active {
   background-color: #FFF7ED;
-  border-color: #FED7AA;
+  border-color: #FDBA74;
 }
 
 .cm-ing-dropdown__title {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
 }
 
 .cm-ing-dropdown__name {
-  font-size: 0.875rem;
+  font-size: 0.83rem;
   font-weight: 700;
   color: var(--text, #292524);
   min-width: 0;
@@ -3248,14 +3564,17 @@ body.kitchen-mode-active .step-badge {
 }
 
 .cm-ing-dropdown__meta {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   color: var(--text-secondary, #78716C);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cm-ing-dd-badge {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
-  padding: 2px 7px;
+  padding: 1.5px 6px;
   border-radius: 999px;
   flex-shrink: 0;
 }
@@ -3276,14 +3595,14 @@ body.kitchen-mode-active .step-badge {
 }
 
 .cm-ing-dropdown__footer {
-  width: 100%;
-  margin-top: 4px;
-  padding: 9px 10px;
+  width: calc(100% - 16px);
+  margin: 0 8px 8px;
+  padding: 9px 12px;
   border: 1px dashed #FDBA74;
-  border-radius: 8px;
+  border-radius: 9px;
   background: #FFF9F2;
   color: var(--primary-dark, #C74E22);
-  font-size: 0.8125rem;
+  font-size: 0.8rem;
   font-family: inherit;
   text-align: left;
   cursor: pointer;
@@ -3810,5 +4129,218 @@ body.kitchen-mode-active .step-badge {
   .clarification-alert-item__actions .btn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+/* ===================================================================
+   USER COMMENT MODERATION STATUS, INLINE EDIT & PROFILE COMMENTS (M3)
+   =================================================================== */
+.my-comments-status-box {
+  margin-bottom: var(--space-6);
+  padding: 16px;
+  border-radius: var(--radius-lg, 14px);
+  background-color: #FFFDFB;
+  border: 1px solid #FED7AA;
+}
+
+.my-comments-status-box__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.my-comments-status-box__title {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text, #292524);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.my-comments-status-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.my-comment-status-item {
+  background: #FFFFFF;
+  border: 1px solid var(--border-light, #E7E5E4);
+  border-radius: 12px;
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.my-comment-status-item__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.my-comment-status-item__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.comment-mod-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.comment-mod-badge--pending { background: #FEF3C7; color: #B45309; border: 1px solid #FDE68A; }
+.comment-mod-badge--warning { background: #FFEDD5; color: #C2410C; border: 1px solid #FDBA74; }
+.comment-mod-badge--info { background: #DBEAFE; color: #1D4ED8; border: 1px solid #BFDBFE; }
+.comment-mod-badge--danger { background: #FEE2E2; color: #B91C1C; border: 1px solid #FECACA; }
+.comment-mod-badge--success { background: #DCFCE7; color: #15803D; border: 1px solid #BBF7D0; }
+.comment-mod-badge--muted { background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; }
+
+.comment-mod-notice {
+  margin-top: 6px;
+  padding: 8px 11px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  background-color: #FAFAF9;
+  border-left: 3px solid #D6D3D1;
+  color: var(--text-secondary, #57534E);
+}
+
+.comment-mod-notice--pending { background: #FFFBEB; border-left-color: #F59E0B; color: #92400E; }
+.comment-mod-notice--warning { background: #FFF7ED; border-left-color: #EA580C; color: #9A3412; }
+.comment-mod-notice--info { background: #EFF6FF; border-left-color: #3B82F6; color: #1E40AF; }
+.comment-mod-notice--danger { background: #FEF2F2; border-left-color: #DC2626; color: #991B1B; }
+.comment-mod-notice--muted { background: #F8FAFC; border-left-color: #64748B; color: #475569; }
+.comment-mod-notice--success { background: #F0FDF4; border-left-color: #16A34A; color: #166534; }
+
+.comment-inline-edit-form {
+  margin-top: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background-color: #FFF9F2;
+  border: 1px solid #FED7AA;
+}
+
+.comment-inline-edit-hint {
+  font-size: 0.76rem;
+  color: #9A3412;
+  margin-top: 6px;
+  line-height: 1.4;
+}
+
+.comment-inline-edit-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.profile-my-comments-card {
+  margin-top: var(--space-6);
+  background-color: var(--bg-white, #FFFFFF);
+  border-radius: var(--radius-xl, 18px);
+  border: 1px solid var(--border-light, #E7E5E4);
+  padding: var(--space-6, 24px);
+}
+
+.profile-my-comments-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-light, #E7E5E4);
+}
+
+.profile-my-comments-title {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--text, #292524);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.profile-my-comments-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.profile-comment-card {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-light, #E7E5E4);
+  background-color: var(--bg, #FFFDFB);
+  min-width: 0;
+}
+
+.profile-comment-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.profile-comment-card__recipe {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--primary, #E85D2A);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.profile-comment-card__recipe:hover {
+  text-decoration: underline;
+}
+
+.profile-comment-card__text {
+  font-size: 0.9rem;
+  color: var(--text, #292524);
+  line-height: 1.5;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.profile-comment-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 0.78rem;
+  color: var(--text-secondary, #78716C);
+}
+
+@media (max-width: 639px) {
+  .my-comments-status-box {
+    padding: 12px;
+  }
+  .profile-my-comments-card {
+    padding: 16px;
   }
 }

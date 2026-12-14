@@ -122,13 +122,13 @@
           </a>
         </div>
         <div class="filter-bar" role="tablist" aria-label="Bộ lọc công thức">
-          <button class="home-filter-btn active" data-filter="all" role="tab" aria-selected="true" onclick="renderHomeRecipes('all')">
+          <button class="home-filter-btn active" data-filter="all" role="tab" aria-selected="true">
             <i class="fa-solid fa-utensils"></i> <span>Tất cả</span>
           </button>
-          <button class="home-filter-btn" data-filter="featured" role="tab" aria-selected="false" onclick="renderHomeRecipes('featured')">
+          <button class="home-filter-btn" data-filter="featured" role="tab" aria-selected="false">
             <i class="fa-solid fa-star"></i> <span>Nổi bật nhất</span>
           </button>
-          <button class="home-filter-btn" data-filter="newest" role="tab" aria-selected="false" onclick="renderHomeRecipes('newest')">
+          <button class="home-filter-btn" data-filter="newest" role="tab" aria-selected="false">
             <i class="fa-solid fa-clock"></i> <span>Mới chia sẻ</span>
           </button>
         </div>
@@ -178,6 +178,11 @@
 
   <script>
     document.addEventListener('DOMContentLoaded', function() {
+      document.querySelectorAll('.home-filter-btn[data-filter]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          renderHomeRecipes(btn.getAttribute('data-filter') || 'all');
+        });
+      });
       renderHomeCategories();
       renderHomeRecipes('all');
       renderOccasionSection();
@@ -189,8 +194,14 @@
     var matcherIngredients = [];
     var pantrySuggestItems = [];
     var pantrySuggestIndex = -1;
+    var pantrySuggestSeq = 0;
+    var keywordSuggestSeq = 0;
+    var heroKeywordCache = {};
 
     var PANTRY_SYNONYM_HINTS = {
+      'xa': 'sả',
+      'sa': 'sả',
+      'xi dau': 'nước tương',
       'bot ngo': 'bột bắp',
       'bot san': 'bột năng',
       'ca qua': 'cá lóc',
@@ -209,6 +220,138 @@
       'sua tuoi': 'sứa biển tươi'
     };
 
+    var _PANTRY_SYNONYM_HINTS_NFC = {
+      'xả': 'sả',
+      'sả': 'xả',
+      'xì dầu': 'nước tương',
+      'nước tương': 'xì dầu',
+      'bột ngô': 'bột bắp',
+      'bột bắp': 'bột ngô',
+      'bột sắn': 'bột năng',
+      'cá quả': 'cá lóc',
+      'cá chuối': 'cá lóc',
+      'cá tràu': 'cá lóc',
+      'đậu phụ': 'đậu hũ',
+      'đậu hũ': 'đậu phụ',
+      'tàu hũ': 'tào phớ',
+      'tào phớ': 'tàu hũ',
+      'thơm': 'dứa',
+      'khóm': 'dứa',
+      'dứa': 'thơm',
+      'củ nén': 'hành tăm',
+      'hành tăm': 'củ nén',
+      'mộc nhĩ': 'nấm mèo',
+      'nấm mèo': 'mộc nhĩ',
+      'lạc': 'đậu phộng',
+      'đậu phộng': 'lạc',
+      'vừng': 'mè rang',
+      'ba rọi': 'thịt ba chỉ',
+      'thịt lợn': 'thịt heo'
+    };
+
+    var _VN_AUTOCOMPLETE_SHORT_TOKENS_JS = {
+      'oc': 1, 'xa': 1, 'sa': 1, 'ot': 1, 'ga': 1, 'bo': 1, 'ca': 1, 'ba': 1,
+      'cu': 1, 'la': 1, 'me': 1, 'mi': 1, 'da': 1, 'o': 1, 'te': 1, 'xi': 1,
+      'an': 1, 'de': 1, 'bi': 1, 'do': 1, 'so': 1, 'uc': 1, 'hu': 1, 'su': 1,
+      'to': 1, 'vi': 1, 'ne': 1
+    };
+
+    function _acEscRe(str) {
+      return typeof _escapeRegExpSearch === 'function'
+        ? _escapeRegExpSearch(str)
+        : String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    }
+
+    function _acNormNfc(text) {
+      if (typeof _normNfcWords === 'function') return _normNfcWords(text);
+      var s = String(text || '');
+      if (s.normalize) s = s.normalize('NFC');
+      return s.toLowerCase().replace(/[^0-9a-zA-Z\u00C0-\u1EF9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function _acNormAsc(text) {
+      if (typeof _normAsciiWords === 'function') return _normAsciiWords(text);
+      var s = String(text || '');
+      if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      return s.toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    function _acHasWholePhrase(haystack, needle, isAscii) {
+      if (typeof _hasWholePhraseJS === 'function') return _hasWholePhraseJS(haystack, needle, isAscii);
+      if (!haystack || !needle) return false;
+      var cls = isAscii ? 'a-z0-9' : '0-9a-zA-ZÀ-ỹ';
+      var re = new RegExp('(^|[^' + cls + '])' + _acEscRe(needle) + '($|[^' + cls + '])');
+      return re.test(haystack);
+    }
+
+    function _acHasWordPrefix(haystack, needle, isAscii) {
+      if (!haystack || !needle) return false;
+      var cls = isAscii ? 'a-z0-9' : '0-9a-zA-ZÀ-ỹ';
+      var re = new RegExp('(^|[^' + cls + '])' + _acEscRe(needle));
+      return re.test(haystack);
+    }
+
+    function _isValidEnAutocompleteQueryJS(qEn, qAsc, hasDia) {
+      if (hasDia || !qEn) return false;
+      if (qEn.length < 2) return false;
+      if (!/[a-z]{2,}/.test(qEn)) return false;
+      if (qEn.length === 2 && (_VN_AUTOCOMPLETE_SHORT_TOKENS_JS[qAsc] || _VN_AUTOCOMPLETE_SHORT_TOKENS_JS[qEn] || PANTRY_SYNONYM_HINTS[qAsc])) {
+        return false;
+      }
+      return true;
+    }
+
+    function _tokensMatchAutocompleteJS(target, tokens, isAscii) {
+      if (!target || !tokens || !tokens.length) return false;
+      for (var i = 0; i < tokens.length; i++) {
+        var tok = tokens[i];
+        var tokHasDia = /[\u00C0-\u1EF9]/.test(tok);
+        if (tok.length >= 3 || tokHasDia) {
+          if (!_acHasWordPrefix(target, tok, isAscii)) return false;
+        } else {
+          if (!_acHasWholePhrase(target, tok, isAscii)) return false;
+        }
+      }
+      return true;
+    }
+
+    function _levenshteinSimJS(a, b) {
+      if (!a || !b) return 0;
+      if (a === b) return 1;
+      var m = a.length;
+      var n = b.length;
+      if (Math.abs(m - n) > Math.max(m, n) * 0.4 + 2) return 0;
+      var prev = new Array(n + 1);
+      var curr = new Array(n + 1);
+      for (var j = 0; j <= n; j++) prev[j] = j;
+      for (var i = 1; i <= m; i++) {
+        curr[0] = i;
+        for (var j2 = 1; j2 <= n; j2++) {
+          var cost = a.charAt(i - 1) === b.charAt(j2 - 1) ? 0 : 1;
+          curr[j2] = Math.min(prev[j2] + 1, curr[j2 - 1] + 1, prev[j2 - 1] + cost);
+        }
+        var tmp = prev;
+        prev = curr;
+        curr = tmp;
+      }
+      return 1 - (prev[n] / Math.max(m, n));
+    }
+
+    function _fuzzySimAutocompleteJS(query, target) {
+      if (!query || !target || query.length < 4) return 0;
+      var best = _levenshteinSimJS(query, target);
+      if (query.indexOf(' ') === -1) {
+        var words = target.split(' ');
+        for (var i = 0; i < words.length; i++) {
+          if (words[i].length >= 4) {
+            var r = _levenshteinSimJS(query, words[i]);
+            if (r > best) best = r;
+          }
+        }
+      }
+      return best;
+    }
+
     function getIngredientCategoryIcon(cat) {
       var c = String(cat || '').toLowerCase();
       if (c.indexOf('thịt') !== -1) return 'fa-drumstick-bite';
@@ -224,6 +367,8 @@
     }
 
     function hidePantryPopover() {
+      pantrySuggestSeq++;
+      keywordSuggestSeq++;
       var pop = document.getElementById('pantrySuggestPopover');
       if (pop) {
         pop.hidden = true;
@@ -240,32 +385,183 @@
         selectedLower[String(sel.name || '').toLocaleLowerCase()] = true;
       });
       var qTrim = String(rawQuery || '').trim();
-      var qNfc = qTrim.toLocaleLowerCase();
-      var qAsc = typeof _normAsciiWords === 'function' ? _normAsciiWords(qTrim) : qNfc;
-      var synTarget = PANTRY_SYNONYM_HINTS[qAsc] ? PANTRY_SYNONYM_HINTS[qAsc] : '';
-      var synTargetAsc = synTarget && typeof _normAsciiWords === 'function' ? _normAsciiWords(synTarget) : '';
+      if (!qTrim) {
+        var emptyScored = [];
+        inventory.forEach(function(item) {
+          if (!item || !item.name) return;
+          if (selectedLower[item.name.toLocaleLowerCase()]) return;
+          var enNames0 = Array.isArray(item.approvedEnNames) ? item.approvedEnNames : [];
+          emptyScored.push({ score: item.popular ? 50 : 10, item: item, matchedEn: enNames0[0] || '' });
+        });
+        emptyScored.sort(function(a, b) {
+          if (b.score !== a.score) return b.score - a.score;
+          return a.item.name.localeCompare(b.item.name, 'vi');
+        });
+        return emptyScored.slice(0, 12).map(function(s) {
+          return Object.assign({}, s.item, { _matchedEn: s.matchedEn || '' });
+        });
+      }
+
+      var qRawNfc = qTrim.normalize ? qTrim.normalize('NFC') : qTrim;
+      var hasDia = /[\u00C0-\u1EF9]/.test(qRawNfc);
+      var qNfc = _acNormNfc(qRawNfc);
+      var qAsc = _acNormAsc(qRawNfc);
+      var qEn = qRawNfc.toLowerCase().replace(/[-–—/]+/g, ' ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!qNfc && !qAsc && !qEn) return [];
+
+      var enValid = _isValidEnAutocompleteQueryJS(qEn, qAsc, hasDia);
+      var qTokensNfc = qNfc ? qNfc.split(' ').filter(Boolean) : [];
+      var qTokensAsc = qAsc ? qAsc.split(' ').filter(Boolean) : [];
+      var qTokensEn = (enValid && qEn) ? qEn.split(' ').filter(Boolean) : [];
+
+      var synTargetNfc = hasDia && _PANTRY_SYNONYM_HINTS_NFC[qNfc] ? _acNormNfc(_PANTRY_SYNONYM_HINTS_NFC[qNfc]) : '';
+      var synTargetAsc = !hasDia && PANTRY_SYNONYM_HINTS[qAsc] ? _acNormAsc(PANTRY_SYNONYM_HINTS[qAsc]) : '';
 
       var scored = [];
+      var fuzzyScored = [];
       inventory.forEach(function(item) {
         if (!item || !item.name) return;
         var nameLow = item.name.toLocaleLowerCase();
         if (selectedLower[nameLow]) return;
-        var nameAsc = typeof _normAsciiWords === 'function' ? _normAsciiWords(item.name) : nameLow;
-        if (!qTrim) {
-          scored.push({ score: item.popular ? 50 : 10, item: item });
-          return;
-        }
+        var nameNfc = _acNormNfc(item.name);
+        var nameAsc = _acNormAsc(item.name);
+        var enNames = Array.isArray(item.approvedEnNames) ? item.approvedEnNames : [];
         var sc = 0;
-        if (nameLow === qNfc || nameAsc === qAsc) sc = 120;
-        else if (synTargetAsc && nameAsc.indexOf(synTargetAsc) !== -1) sc = 110;
-        else if (nameLow.indexOf(qNfc) === 0) sc = 100;
-        else if (nameAsc.indexOf(qAsc) === 0) sc = 92;
-        else if (nameLow.indexOf(' ' + qNfc) !== -1) sc = 84;
-        else if (nameAsc.indexOf(' ' + qAsc) !== -1) sc = 78;
-        else if (qAsc.length >= 2 && nameAsc.indexOf(qAsc) !== -1) sc = 65;
+        var matchedEn = enNames[0] || '';
+
+        // Tier 1: Exact match
+        if (qNfc && nameNfc === qNfc) {
+          sc = 518;
+        } else if (enValid && qEn && enNames.length) {
+          for (var e1 = 0; e1 < enNames.length; e1++) {
+            var enRaw1 = String(enNames[e1] || '').trim();
+            var enNorm1 = enRaw1.toLowerCase().replace(/[-–—/]+/g, ' ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+            if (enNorm1 === qEn) {
+              sc = 514;
+              matchedEn = enRaw1;
+              break;
+            }
+          }
+        }
+        if (sc < 500 && !hasDia && qAsc && nameAsc === qAsc) {
+          sc = Math.max(sc, 508);
+        }
+
+        // Tier 2: Whole-word & Prefix match (strict length & diacritic rules)
+        if (sc === 0) {
+          if (hasDia) {
+            if (qNfc) {
+              if (nameNfc.indexOf(qNfc) === 0) {
+                sc = 408 + (_acHasWholePhrase(nameNfc, qNfc, false) ? 4 : 0);
+              } else if (_acHasWholePhrase(nameNfc, qNfc, false)) {
+                sc = 388;
+              } else if (_acHasWordPrefix(nameNfc, qNfc, false)) {
+                sc = 373;
+              }
+            }
+          } else {
+            if (qAsc) {
+              if (qAsc.length <= 2) {
+                if (_acHasWholePhrase(nameAsc, qAsc, true)) {
+                  sc = nameAsc.indexOf(qAsc) === 0 ? 393 : 383;
+                }
+              } else {
+                if (nameAsc.indexOf(qAsc) === 0) {
+                  sc = 398 + (_acHasWholePhrase(nameAsc, qAsc, true) ? 4 : 0);
+                } else if (_acHasWholePhrase(nameAsc, qAsc, true)) {
+                  sc = 380;
+                } else if (_acHasWordPrefix(nameAsc, qAsc, true)) {
+                  sc = 366;
+                }
+              }
+            }
+            if (enValid && qEn && enNames.length) {
+              for (var e2 = 0; e2 < enNames.length; e2++) {
+                var enRaw2 = String(enNames[e2] || '').trim();
+                var enNorm2 = enRaw2.toLowerCase().replace(/[-–—/]+/g, ' ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+                var scEn2 = 0;
+                if (qEn.length <= 2) {
+                  if (_acHasWholePhrase(enNorm2, qEn, true)) {
+                    scEn2 = enNorm2.indexOf(qEn) === 0 ? 390 : 380;
+                  }
+                } else {
+                  if (enNorm2.indexOf(qEn) === 0) {
+                    scEn2 = 402 + (_acHasWholePhrase(enNorm2, qEn, true) ? 4 : 0);
+                  } else if (_acHasWholePhrase(enNorm2, qEn, true)) {
+                    scEn2 = 384;
+                  } else if (_acHasWordPrefix(enNorm2, qEn, true)) {
+                    scEn2 = 370;
+                  }
+                }
+                if (scEn2 > sc) {
+                  sc = scEn2;
+                  matchedEn = enRaw2;
+                }
+              }
+            }
+          }
+        }
+
+        // Tier 3: Token match
+        if (sc === 0) {
+          if (hasDia && qTokensNfc.length && _tokensMatchAutocompleteJS(nameNfc, qTokensNfc, false)) {
+            sc = 278;
+          } else if (!hasDia && qTokensAsc.length && _tokensMatchAutocompleteJS(nameAsc, qTokensAsc, true)) {
+            sc = 278;
+          }
+          if (enValid && qTokensEn.length && enNames.length) {
+            for (var e3 = 0; e3 < enNames.length; e3++) {
+              var enRaw3 = String(enNames[e3] || '').trim();
+              var enNorm3 = enRaw3.toLowerCase().replace(/[-–—/]+/g, ' ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+              if (_tokensMatchAutocompleteJS(enNorm3, qTokensEn, true) && 274 > sc) {
+                sc = 274;
+                matchedEn = enRaw3;
+              }
+            }
+          }
+        }
+
+        // Tier 4: Normalized / Synonym match (exact / whole-phrase only)
+        if (sc === 0) {
+          if (hasDia && synTargetNfc) {
+            if (nameNfc === synTargetNfc) sc = 218;
+            else if (_acHasWholePhrase(nameNfc, synTargetNfc, false)) sc = 198;
+          } else if (!hasDia && synTargetAsc) {
+            if (nameAsc === synTargetAsc) sc = 218;
+            else if (_acHasWholePhrase(nameAsc, synTargetAsc, true)) sc = 198;
+          }
+        }
+
         if (sc > 0) {
-          if (item.popular) sc += 4;
-          scored.push({ score: sc, item: item });
+          if (item.popular) sc += 2;
+          scored.push({ score: sc, item: item, matchedEn: matchedEn });
+        } else {
+          // Tier 5: Controlled fuzzy match (only used if Tiers 1-4 < 12 and query len >= 4)
+          var fSc = 0;
+          var qViEff = hasDia ? qNfc : qAsc;
+          var tViEff = hasDia ? nameNfc : nameAsc;
+          if (qViEff.length >= 4 && tViEff) {
+            var rVi = _fuzzySimAutocompleteJS(qViEff, tViEff);
+            if (rVi >= 0.75) fSc = Math.round(rVi * 100);
+          }
+          if (enValid && qEn.length >= 4 && enNames.length) {
+            for (var e5 = 0; e5 < enNames.length; e5++) {
+              var enRaw5 = String(enNames[e5] || '').trim();
+              var enNorm5 = enRaw5.toLowerCase().replace(/[-–—/]+/g, ' ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+              var rEn = _fuzzySimAutocompleteJS(qEn, enNorm5);
+              if (rEn >= 0.75) {
+                var fEn = Math.round(rEn * 100);
+                if (fEn > fSc) {
+                  fSc = fEn;
+                  matchedEn = enRaw5;
+                }
+              }
+            }
+          }
+          if (fSc > 0) {
+            if (item.popular) fSc += 1;
+            fuzzyScored.push({ score: fSc, item: item, matchedEn: matchedEn });
+          }
         }
       });
 
@@ -273,29 +569,48 @@
         if (b.score !== a.score) return b.score - a.score;
         return a.item.name.localeCompare(b.item.name, 'vi');
       });
-      return scored.slice(0, 12).map(function(s) { return s.item; });
+      var results = scored.slice(0, 12);
+      if (results.length < 12 && fuzzyScored.length) {
+        fuzzyScored.sort(function(a, b) {
+          if (b.score !== a.score) return b.score - a.score;
+          return a.item.name.localeCompare(b.item.name, 'vi');
+        });
+        results = results.concat(fuzzyScored.slice(0, 12 - results.length));
+      }
+      return results.map(function(s) {
+        return Object.assign({}, s.item, { _matchedEn: s.matchedEn || '' });
+      });
     }
 
-    function renderPantryPopover(rawQuery) {
+    function renderKeywordPopover(suggestions) {
       var pop = document.getElementById('pantrySuggestPopover');
-      if (!pop || heroSearchMode !== 'pantry') {
+      if (!pop || heroSearchMode !== 'keyword') {
         hidePantryPopover();
         return;
       }
-      var list = computePantrySuggestions(rawQuery);
-      pantrySuggestItems = list;
-      pantrySuggestIndex = list.length ? 0 : -1;
-      if (!list.length) {
+      var list = Array.isArray(suggestions) ? suggestions : [];
+      pantrySuggestItems = list.map(function(it) {
+        return {
+          _kind: 'keyword',
+          type: it.type || 'recipe',
+          id: it.id,
+          name: it.viName || it.label || '',
+          enName: it.enName || '',
+          category: it.type === 'ingredient' ? 'Nguyên liệu' : 'Món ăn'
+        };
+      });
+      pantrySuggestIndex = -1;
+      if (!pantrySuggestItems.length) {
         hidePantryPopover();
         return;
       }
-      pop.innerHTML = '<div class="pantry-suggest-grid">' + list.map(function(item, idx) {
-        var iconCls = getIngredientCategoryIcon(item.category);
-        var catLabel = item.category || 'Nguyên liệu';
-        return '<button type="button" class="pantry-suggest-item' + (idx === 0 ? ' is-active' : '') + '" role="option" aria-selected="' + (idx === 0 ? 'true' : 'false') + '" data-suggest-idx="' + idx + '">' +
+      pop.innerHTML = '<div class="pantry-suggest-grid">' + pantrySuggestItems.map(function(item, idx) {
+        var iconCls = item.type === 'ingredient' ? 'fa-carrot' : 'fa-utensils';
+        var labelHtml = escapeHtml(item.name) + (item.enName ? ' <span style="color:#78716C;font-weight:400;">(' + escapeHtml(item.enName) + ')</span>' : '');
+        return '<button type="button" class="pantry-suggest-item" role="option" aria-selected="false" data-suggest-idx="' + idx + '">' +
           '<span class="pantry-suggest-icon"><i class="fa-solid ' + iconCls + '" aria-hidden="true"></i></span>' +
-          '<span class="pantry-suggest-name">' + escapeHtml(item.name) + '</span>' +
-          '<span class="pantry-suggest-cat">' + escapeHtml(catLabel) + '</span>' +
+          '<span class="pantry-suggest-name">' + labelHtml + '</span>' +
+          '<span class="pantry-suggest-cat">' + escapeHtml(item.category) + '</span>' +
         '</button>';
       }).join('') + '</div>';
       pop.hidden = false;
@@ -304,17 +619,85 @@
         btn.addEventListener('mousedown', function(ev) {
           ev.preventDefault();
           var chosen = pantrySuggestItems[Number(btn.getAttribute('data-suggest-idx'))];
-          if (chosen) {
-            addMatcherIngredientByName(chosen.name);
-            var inp = document.getElementById('heroSearchInput');
-            if (inp) {
-              inp.value = '';
-              inp.focus();
-            }
-            hidePantryPopover();
+          if (!chosen) return;
+          hidePantryPopover();
+          if (chosen.type === 'recipe' && chosen.id) {
+            window.location.href = 'pages/recipe-detail.html?id=' + encodeURIComponent(chosen.id);
+          } else {
+            window.location.href = 'pages/search.html?q=' + encodeURIComponent(chosen.name);
           }
         });
       });
+    }
+
+    function renderPantryPopover(rawQuery) {
+      var pop = document.getElementById('pantrySuggestPopover');
+      if (!pop || heroSearchMode !== 'pantry') {
+        hidePantryPopover();
+        return;
+      }
+      var reqSeq = ++pantrySuggestSeq;
+      var list = computePantrySuggestions(rawQuery);
+      var drawPantryList = function(itemsToShow) {
+        pantrySuggestItems = itemsToShow;
+        pantrySuggestIndex = itemsToShow.length ? 0 : -1;
+        if (!itemsToShow.length) {
+          hidePantryPopover();
+          return;
+        }
+        pop.innerHTML = '<div class="pantry-suggest-grid">' + itemsToShow.map(function(item, idx) {
+          var iconCls = getIngredientCategoryIcon(item.category);
+          var catLabel = item.category || 'Nguyên liệu';
+          var enLabel = item._matchedEn || (Array.isArray(item.approvedEnNames) && item.approvedEnNames[0]) || '';
+          var nameHtml = escapeHtml(item.name) + (enLabel ? ' <span style="color:#78716C;font-weight:400;">(' + escapeHtml(enLabel) + ')</span>' : '');
+          return '<button type="button" class="pantry-suggest-item' + (idx === 0 ? ' is-active' : '') + '" role="option" aria-selected="' + (idx === 0 ? 'true' : 'false') + '" data-suggest-idx="' + idx + '">' +
+            '<span class="pantry-suggest-icon"><i class="fa-solid ' + iconCls + '" aria-hidden="true"></i></span>' +
+            '<span class="pantry-suggest-name">' + nameHtml + '</span>' +
+            '<span class="pantry-suggest-cat">' + escapeHtml(catLabel) + '</span>' +
+          '</button>';
+        }).join('') + '</div>';
+        pop.hidden = false;
+
+        pop.querySelectorAll('[data-suggest-idx]').forEach(function(btn) {
+          btn.addEventListener('mousedown', function(ev) {
+            ev.preventDefault();
+            var chosen = pantrySuggestItems[Number(btn.getAttribute('data-suggest-idx'))];
+            if (chosen) {
+              addMatcherIngredientByName(chosen.name, chosen.id);
+              var inp = document.getElementById('heroSearchInput');
+              if (inp) {
+                inp.value = '';
+                inp.focus();
+              }
+              hidePantryPopover();
+            }
+          });
+        });
+      };
+
+      if (list.length) {
+        drawPantryList(list);
+        return;
+      }
+
+      var qTrim = String(rawQuery || '').trim();
+      if (qTrim && typeof CookMateStorage.autocompleteSearch === 'function') {
+        CookMateStorage.autocompleteSearch(qTrim, 10, 'ingredient').then(function(data) {
+          var curInput = document.getElementById('heroSearchInput');
+          if (reqSeq !== pantrySuggestSeq || heroSearchMode !== 'pantry' || !curInput || curInput.value.trim() !== qTrim) return;
+          var apiItems = ((data && data.suggestions) || []).map(function(it) {
+            return { id: it.id, name: it.viName || it.label || '', category: it.category || 'Nguyên liệu', _matchedEn: it.enName || '' };
+          });
+          drawPantryList(apiItems);
+        }).catch(function() {
+          var curInput = document.getElementById('heroSearchInput');
+          if (reqSeq === pantrySuggestSeq && heroSearchMode === 'pantry' && curInput && curInput.value.trim() === qTrim) {
+            hidePantryPopover();
+          }
+        });
+      } else {
+        hidePantryPopover();
+      }
     }
 
     function highlightPantrySuggest(nextIdx) {
@@ -380,11 +763,41 @@
         });
       });
       if (input) {
+        var debouncedHeroSuggest = typeof debounce === 'function' ? debounce(function(raw) {
+          if (heroSearchMode !== 'keyword') return;
+          var q = String(raw || '').trim();
+          if (!q || typeof CookMateStorage.autocompleteSearch !== 'function') {
+            hidePantryPopover();
+            return;
+          }
+          var cacheKey = q.toLowerCase();
+          if (heroKeywordCache[cacheKey]) {
+            keywordSuggestSeq++;
+            renderKeywordPopover(heroKeywordCache[cacheKey]);
+            return;
+          }
+          var kwSeq = ++keywordSuggestSeq;
+          CookMateStorage.autocompleteSearch(q, 8).then(function(data) {
+            var list = (data && data.suggestions) || [];
+            heroKeywordCache[cacheKey] = list;
+            if (kwSeq === keywordSuggestSeq && heroSearchMode === 'keyword' && input.value.trim().toLowerCase() === cacheKey) {
+              renderKeywordPopover(list);
+            }
+          }).catch(function() {
+            if (kwSeq === keywordSuggestSeq && heroSearchMode === 'keyword' && input.value.trim().toLowerCase() === cacheKey) {
+              hidePantryPopover();
+            }
+          });
+        }, 300) : null;
+
         input.addEventListener('focus', function() {
           if (heroSearchMode === 'pantry') renderPantryPopover(input.value);
+          else if (input.value.trim() && debouncedHeroSuggest) debouncedHeroSuggest(input.value);
         });
         input.addEventListener('input', function() {
           if (heroSearchMode === 'pantry') renderPantryPopover(input.value);
+          else if (!input.value.trim()) hidePantryPopover();
+          else if (debouncedHeroSuggest) debouncedHeroSuggest(input.value);
         });
       }
       document.addEventListener('click', function(ev) {
@@ -401,19 +814,34 @@
       renderMatcherIngredients();
     }
 
-    function addMatcherIngredientByName(rawVal) {
+    function addMatcherIngredientByName(rawVal, explicitId) {
       var value = String(rawVal || '').trim();
       if (!value) return;
       var inventory = CookMateStorage.getAllIngredients();
       var vLow = value.toLocaleLowerCase();
       var vAsc = typeof _normAsciiWords === 'function' ? _normAsciiWords(value) : vLow;
-      var item = inventory.find(function(ingredient) { return ingredient.name.toLocaleLowerCase() === vLow; });
+      var vEn = value.toLowerCase().replace(/[-–—/]+/g, ' ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+      var item = null;
+      if (explicitId) {
+        item = inventory.find(function(ingredient) { return Number(ingredient.id) === Number(explicitId); }) || null;
+      }
+      if (!item) {
+        item = inventory.find(function(ingredient) { return ingredient.name.toLocaleLowerCase() === vLow; });
+      }
       if (!item) {
         item = inventory.find(function(ingredient) {
           return (typeof _normAsciiWords === 'function' ? _normAsciiWords(ingredient.name) : ingredient.name.toLocaleLowerCase()) === vAsc;
         });
       }
-      var selected = item ? { id: item.id, name: item.name } : { id: null, name: value };
+      if (!item && vEn) {
+        item = inventory.find(function(ingredient) {
+          var enList = Array.isArray(ingredient.approvedEnNames) ? ingredient.approvedEnNames : [];
+          return enList.some(function(en) {
+            return String(en || '').toLowerCase().replace(/[-–—/]+/g, ' ').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim() === vEn;
+          });
+        });
+      }
+      var selected = item ? { id: item.id, name: item.name } : { id: explicitId || null, name: value };
       if (!matcherIngredients.some(function(existing) { return existing.name.toLocaleLowerCase() === selected.name.toLocaleLowerCase(); })) {
         matcherIngredients.push(selected);
       }
@@ -429,7 +857,7 @@
       if (!input) return;
       var pop = document.getElementById('pantrySuggestPopover');
       if (pop && !pop.hidden && pantrySuggestIndex >= 0 && pantrySuggestItems[pantrySuggestIndex] && input.value.trim().indexOf(',') === -1) {
-        addMatcherIngredientByName(pantrySuggestItems[pantrySuggestIndex].name);
+        addMatcherIngredientByName(pantrySuggestItems[pantrySuggestIndex].name, pantrySuggestItems[pantrySuggestIndex].id);
         input.value = '';
         hidePantryPopover();
         return;
@@ -499,7 +927,7 @@
             ? '<span class="ingredient-match-combo-badge"><i class="fa-solid fa-check-double" aria-hidden="true"></i> Khớp đủ ' + escapeHtml(mCnt + '/' + tCnt) + ' nguyên liệu đã chọn</span>'
             : '<span class="ingredient-match-combo-badge is-partial">Khớp ' + escapeHtml(mCnt + '/' + tCnt) + ' nguyên liệu</span>';
           return '<article class="ingredient-match-card">' +
-            '<img class="ingredient-match-thumb" src="' + escapeHtml(thumb) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" onerror="handleImageError(this)">' +
+            '<img class="ingredient-match-thumb" src="' + escapeHtml(thumb) + '" alt="' + escapeHtml(item.name) + '" loading="lazy" data-img-fallback="">' +
             '<div class="ingredient-match-body"><div class="ingredient-match-title-row"><h3>' + escapeHtml(item.name) + '</h3>' + comboBadge + '</div>' +
             '<p class="ingredient-match-meta"><strong>Sẵn sàng ' + escapeHtml(item.score) + '% nguyên liệu chính</strong> · ' + escapeHtml(item.cookTime || 25) + ' phút' + calTxt + '</p>' +
             '<p class="ingredient-match-missing">' + escapeHtml(missing) + '</p></div>' +
@@ -579,11 +1007,20 @@
       function renderPills() {
         pills.innerHTML = occasions.map(function(o) {
           var isActive = (o === activeOccasion);
-          return '<button type="button" class="occasion-chip tag ' + (isActive ? 'active tag-active' : '') + '" onclick="filterOccasion(\'' + o.replace(/'/g, "\\'") + '\')" role="tab" aria-selected="' + isActive + '">' +
+          return '<button type="button" class="occasion-chip tag ' + (isActive ? 'active tag-active' : '') + '" data-occasion="' + escapeHtml(o) + '" role="tab" aria-selected="' + isActive + '">' +
             '<span class="occasion-chip__icon">' + getOccasionIcon(o) + '</span> ' +
             '<span>' + escapeHtml(o) + '</span>' +
           '</button>';
         }).join('');
+      }
+
+      if (!pills.dataset.occasionBound) {
+        pills.dataset.occasionBound = '1';
+        pills.addEventListener('click', function(ev) {
+          var btn = ev.target && ev.target.closest ? ev.target.closest('.occasion-chip[data-occasion]') : null;
+          if (!btn) return;
+          window.filterOccasion(btn.getAttribute('data-occasion') || '');
+        });
       }
 
       window.filterOccasion = function(occ) {
@@ -605,7 +1042,9 @@
       var btn = document.getElementById('heroSearchBtn');
       if (input) {
         input.addEventListener('keydown', function(e) {
-          if (heroSearchMode === 'pantry') {
+          var pop = document.getElementById('pantrySuggestPopover');
+          var popOpen = pop && !pop.hidden && pantrySuggestItems.length > 0;
+          if (heroSearchMode === 'pantry' || popOpen) {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
               highlightPantrySuggest(pantrySuggestIndex + 1);
@@ -625,6 +1064,14 @@
             e.preventDefault();
             if (heroSearchMode === 'pantry') {
               addMatcherIngredient();
+            } else if (popOpen && pantrySuggestIndex >= 0 && pantrySuggestItems[pantrySuggestIndex]) {
+              var chosen = pantrySuggestItems[pantrySuggestIndex];
+              hidePantryPopover();
+              if (chosen.type === 'recipe' && chosen.id) {
+                window.location.href = 'pages/recipe-detail.html?id=' + encodeURIComponent(chosen.id);
+              } else {
+                window.location.href = 'pages/search.html?q=' + encodeURIComponent(chosen.name);
+              }
             } else {
               doHeroSearch();
             }

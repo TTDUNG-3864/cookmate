@@ -516,7 +516,7 @@ var CookMateAuthUI = (function () {
             '<i class="fa-solid fa-shield-halved"></i>' +
           '</div>' +
           '<h2 class="auth-title">Xác minh tài khoản</h2>' +
-          '<p class="auth-subtitle">Nhập mã xác minh 6 chữ số được cấp trong Terminal.</p>' +
+          '<p class="auth-subtitle">Nhập mã xác minh 6 chữ số đã được cấp cho tài khoản của bạn.</p>' +
           '<div class="otp-timer-row">' +
             '<i class="fa-regular fa-clock"></i>' +
             '<span>Thời gian còn lại:</span>' +

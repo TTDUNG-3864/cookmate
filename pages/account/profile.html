@@ -93,6 +93,21 @@
             </div>
           </form>
         </div>
+
+        <!-- My Comments History & Moderation Status -->
+        <section class="profile-my-comments-card" id="myCommentsSection">
+          <div class="profile-my-comments-header">
+            <h2 class="profile-my-comments-title">
+              <i class="fa-solid fa-comments text-primary"></i>
+              <span>Bình luận của tôi</span>
+              <span class="badge badge-secondary text-xs" id="myCommentsCountBadge">0</span>
+            </h2>
+            <span class="text-xs text-secondary">Theo dõi trạng thái kiểm duyệt bình luận bạn đã gửi</span>
+          </div>
+          <div class="profile-my-comments-list" id="myCommentsList">
+            <p class="text-sm text-secondary">Đang tải danh sách bình luận của bạn...</p>
+          </div>
+        </section>
       </div>
     </div>
   </main>
@@ -111,122 +126,222 @@
   <script src="../../assets/js/navigation.js"></script>
   <script src="../../assets/js/app.js"></script>
   <script>
-    document.addEventListener('DOMContentLoaded', function() {
-      if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
-        window.location.href = '../auth/login.html';
-        return;
-      }
+    (function() {
+      'use strict';
 
-      var currentUser = CookMateStorage.getCurrentUser();
-      if (!currentUser) {
-        window.location.href = '../auth/login.html';
-        return;
-      }
+      var MY_COMMENT_STATUS_FALLBACK = {
+        PENDING_REVIEW: {
+          label: 'Đang chờ duyệt',
+          message: 'Bình luận của bạn đã được gửi và đang chờ quản trị viên phê duyệt. Cảm ơn bạn đã đóng góp cho CookMate.',
+          tone: 'pending'
+        },
+        FLAGGED_REVIEW: {
+          label: 'Đang kiểm tra thêm',
+          message: 'Bình luận của bạn đang được kiểm tra thêm trước khi hiển thị.',
+          tone: 'warning'
+        },
+        EDIT_REQUESTED: {
+          label: 'Cần chỉnh sửa',
+          message: 'Bình luận cần được chỉnh sửa trước khi có thể tiếp tục xét duyệt.',
+          tone: 'info'
+        },
+        BLOCKED: {
+          label: 'Chưa đạt tiêu chuẩn cộng đồng',
+          message: 'Bình luận chưa thể được gửi vì có nội dung không phù hợp với quy định cộng đồng CookMate. Vui lòng chỉnh sửa và thử lại.',
+          tone: 'danger'
+        },
+        REJECTED: {
+          label: 'Không được duyệt',
+          message: 'Bình luận của bạn chưa được phê duyệt hiển thị công khai.',
+          tone: 'danger'
+        },
+        HIDDEN: {
+          label: 'Đã tạm ẩn',
+          message: 'Bình luận này hiện đang được tạm ẩn khỏi hiển thị công khai.',
+          tone: 'muted'
+        },
+        APPROVED: {
+          label: 'Đã duyệt hiển thị',
+          message: 'Bình luận của bạn đã được duyệt và hiển thị công khai.',
+          tone: 'success'
+        }
+      };
 
-      renderProfile(currentUser);
+      document.addEventListener('DOMContentLoaded', function() {
+        if (typeof CookMateStorage === 'undefined' || !CookMateStorage.isLoggedIn()) {
+          window.location.href = '../auth/login.html';
+          return;
+        }
 
-      document.getElementById('editProfileBtn').addEventListener('click', function() {
-        showEditForm(currentUser);
-      });
+        var currentUser = CookMateStorage.getCurrentUser();
+        if (!currentUser) {
+          window.location.href = '../auth/login.html';
+          return;
+        }
 
-      document.getElementById('cancelEditBtn').addEventListener('click', function() {
-        hideEditForm();
-      });
+        renderProfile(currentUser);
+        loadMyCommentsSection();
 
-      document.getElementById('editForm').addEventListener('submit', function(e) {
-        e.preventDefault();
-        saveProfile(currentUser);
-      });
-    });
-
-    function renderProfile(user) {
-      /* Avatar */
-      var avatarEl = document.getElementById('profileAvatar');
-      var firstLetter = user.name ? user.name.charAt(0).toUpperCase() : 'U';
-      if (user.avatar) {
-        avatarEl.innerHTML = '<img src="' + user.avatar + '" alt="' + user.name + '">';
-      } else {
-        avatarEl.textContent = firstLetter;
-        avatarEl.classList.add('avatar-letter');
-      }
-
-      /* Info */
-      document.getElementById('profileName').textContent = user.name;
-      document.getElementById('profileEmail').textContent = user.email;
-
-      var roleEl = document.getElementById('profileRole');
-      if (user.role === 'admin') {
-        roleEl.textContent = 'Quản trị viên';
-        roleEl.classList.add('badge-admin');
-      } else {
-        roleEl.textContent = 'Người dùng';
-        roleEl.classList.add('badge-user');
-      }
-
-      var joinDate = user.joinDate || user.createdAt || '';
-      if (joinDate) {
-        var date = new Date(joinDate);
-        document.getElementById('profileJoinDate').innerHTML = '<i class="fas fa-calendar-alt"></i> Tham gia: ' + date.toLocaleDateString('vi-VN');
-      }
-
-      /* Bio */
-      var bio = user.bio || '';
-      document.getElementById('profileBio').textContent = bio || 'Chưa có thông tin giới thiệu.';
-
-      /* Stats */
-      var allRecipes = CookMateStorage.getAllRecipes ? CookMateStorage.getAllRecipes() : [];
-      var userRecipes = allRecipes.filter(function(r) { return r.authorId === user.id; });
-      document.getElementById('statRecipes').textContent = userRecipes.length;
-
-      var favorites = CookMateStorage.getFavorites ? CookMateStorage.getFavorites() : [];
-      document.getElementById('statFavorites').textContent = favorites.length;
-
-      var commentCount = 0;
-      allRecipes.forEach(function(r) {
-        if (r.comments && Array.isArray(r.comments)) {
-          r.comments.forEach(function(c) {
-            if (c.userId === user.id) commentCount++;
+        var editBtn = document.getElementById('editProfileBtn');
+        var cancelBtn = document.getElementById('cancelEditBtn');
+        var editForm = document.getElementById('editForm');
+        if (editBtn) {
+          editBtn.addEventListener('click', function() {
+            showEditForm(currentUser);
+          });
+        }
+        if (cancelBtn) {
+          cancelBtn.addEventListener('click', function() {
+            hideEditForm();
+          });
+        }
+        if (editForm) {
+          editForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            saveProfile(currentUser);
           });
         }
       });
-      document.getElementById('statComments').textContent = commentCount;
-    }
 
-    function showEditForm(user) {
-      document.getElementById('profileDisplay').style.display = 'none';
-      document.getElementById('profileEditForm').style.display = 'block';
-      document.getElementById('editName').value = user.name || '';
-      document.getElementById('editEmailDisplay').textContent = user.email;
-      document.getElementById('editBio').value = user.bio || '';
-    }
+      function renderProfile(user) {
+        /* Avatar */
+        var avatarEl = document.getElementById('profileAvatar');
+        var firstLetter = user.name ? user.name.charAt(0).toUpperCase() : 'U';
+        if (user.avatar) {
+          avatarEl.innerHTML = '<img src="' + escapeHtml(user.avatar) + '" alt="' + escapeHtml(user.name || '') + '">';
+        } else {
+          avatarEl.textContent = firstLetter;
+          avatarEl.classList.add('avatar-letter');
+        }
 
-    function hideEditForm() {
-      document.getElementById('profileEditForm').style.display = 'none';
-      document.getElementById('profileDisplay').style.display = 'block';
-    }
+        /* Info */
+        document.getElementById('profileName').textContent = user.name;
+        document.getElementById('profileEmail').textContent = user.email;
 
-    function saveProfile(user) {
-      var form = document.getElementById('editForm');
-      clearAllErrors(form);
+        var roleEl = document.getElementById('profileRole');
+        if (user.role === 'admin') {
+          roleEl.textContent = 'Quản trị viên';
+          roleEl.classList.add('badge-admin');
+        } else {
+          roleEl.textContent = 'Người dùng';
+          roleEl.classList.add('badge-user');
+        }
 
-      var name = document.getElementById('editName').value.trim();
-      var bio = document.getElementById('editBio').value.trim();
+        var joinDate = user.joinDate || user.createdAt || '';
+        if (joinDate) {
+          var date = new Date(joinDate);
+          document.getElementById('profileJoinDate').innerHTML = '<i class="fas fa-calendar-alt"></i> Tham gia: ' + date.toLocaleDateString('vi-VN');
+        }
 
-      var nameErr = validateRequired(name, 'Họ và tên');
-      if (nameErr) {
-        showFieldError(document.getElementById('editName'), nameErr);
-        return;
+        /* Bio */
+        var bio = user.bio || '';
+        document.getElementById('profileBio').textContent = bio || 'Chưa có thông tin giới thiệu.';
+
+        /* Stats */
+        var myRecipes = CookMateStorage.getUserRecipes ? CookMateStorage.getUserRecipes() : [];
+        var allRecipes = CookMateStorage.getAllRecipes ? CookMateStorage.getAllRecipes(true) : [];
+        var userRecipeCount = myRecipes.length || allRecipes.filter(function(r) { return String(r.authorId) === String(user.id); }).length;
+        document.getElementById('statRecipes').textContent = userRecipeCount;
+
+        var favorites = CookMateStorage.getFavorites ? CookMateStorage.getFavorites() : [];
+        document.getElementById('statFavorites').textContent = favorites.length;
       }
 
-      var updated=Object.assign({},user,{name:name,bio:bio});
-      CookMateStorage.updateUser(updated).then(function(savedUser){
-        renderProfile(savedUser);
-        hideEditForm();
-        if(typeof CookMateUI!=='undefined')CookMateUI.showToast('Cập nhật hồ sơ thành công!','success');
-      }).catch(function(error){
-        if(typeof CookMateUI!=='undefined')CookMateUI.showToast(error.message||'Không thể cập nhật hồ sơ.','error');
-      });
-    }
+      function loadMyCommentsSection() {
+        var statEl = document.getElementById('statComments');
+        var listEl = document.getElementById('myCommentsList');
+        var badgeEl = document.getElementById('myCommentsCountBadge');
+        if (!CookMateStorage || typeof CookMateStorage.fetchMyComments !== 'function') {
+          if (statEl) statEl.textContent = '0';
+          if (listEl) listEl.innerHTML = '<p class="text-sm text-secondary">Bạn chưa gửi bình luận nào.</p>';
+          return;
+        }
+
+        CookMateStorage.fetchMyComments().then(function(res) {
+          var items = (res && Array.isArray(res.comments)) ? res.comments : [];
+          var total = Number((res && res.total != null) ? res.total : items.length);
+          if (statEl) statEl.textContent = String(total);
+          if (badgeEl) badgeEl.textContent = String(total);
+          if (!listEl) return;
+
+          if (items.length === 0) {
+            listEl.innerHTML = '<p class="text-sm text-secondary">Bạn chưa có bình luận nào. Hãy chia sẻ cảm nhận trên các món ăn bạn yêu thích!</p>';
+            return;
+          }
+
+          listEl.innerHTML = items.map(function(c) {
+            var st = String(c.status || 'PENDING_REVIEW').toUpperCase();
+            var fb = MY_COMMENT_STATUS_FALLBACK[st] || MY_COMMENT_STATUS_FALLBACK.PENDING_REVIEW;
+            var label = c.userStatusLabel || fb.label;
+            var msg = c.userStatusMessage || fb.message;
+            var tone = c.userStatusTone || fb.tone;
+            var recipeTitle = c.recipeTitle || ('Công thức #' + c.recipeId);
+            var excerpt = typeof truncateText === 'function' ? truncateText(c.content || '', 180) : String(c.content || '');
+            var detailHref = '../recipe-detail.html?id=' + encodeURIComponent(c.recipeId) + '#commentsSection';
+
+            return (
+              '<div class="profile-comment-card">' +
+                '<div class="profile-comment-card__top">' +
+                  '<a href="' + detailHref + '" class="profile-comment-card__recipe">' +
+                    '<i class="fa-solid fa-utensils mr-1"></i> ' + escapeHtml(recipeTitle) +
+                  '</a>' +
+                  '<span class="comment-mod-badge comment-mod-badge--' + escapeHtml(tone) + '">' + escapeHtml(label) + '</span>' +
+                '</div>' +
+                '<p class="profile-comment-card__text">"' + escapeHtml(excerpt) + '"</p>' +
+                '<div class="comment-mod-notice comment-mod-notice--' + escapeHtml(tone) + '">' +
+                  '<i class="fa-solid fa-circle-info"></i> ' + escapeHtml(msg) +
+                  (c.moderationNote ? '<div class="mt-1"><strong>Ghi chú:</strong> ' + escapeHtml(c.moderationNote) + '</div>' : '') +
+                '</div>' +
+                '<div class="profile-comment-card__meta">' +
+                  '<span><i class="fa-regular fa-clock"></i> ' + timeAgo(c.createdAt) + (c.isEdited ? ' • Đã chỉnh sửa' : '') + '</span>' +
+                  '<a href="' + detailHref + '" class="text-primary font-semibold">Xem trên công thức <i class="fa-solid fa-arrow-right"></i></a>' +
+                '</div>' +
+              '</div>'
+            );
+          }).join('');
+        }).catch(function() {
+          if (listEl) {
+            listEl.innerHTML = '<p class="text-sm text-secondary">Không thể tải danh sách bình luận lúc này.</p>';
+          }
+        });
+      }
+
+      function showEditForm(user) {
+        document.getElementById('profileDisplay').style.display = 'none';
+        document.getElementById('profileEditForm').style.display = 'block';
+        document.getElementById('editName').value = user.name || '';
+        document.getElementById('editEmailDisplay').textContent = user.email;
+        document.getElementById('editBio').value = user.bio || '';
+      }
+
+      function hideEditForm() {
+        document.getElementById('profileEditForm').style.display = 'none';
+        document.getElementById('profileDisplay').style.display = 'block';
+      }
+
+      function saveProfile(user) {
+        var form = document.getElementById('editForm');
+        clearAllErrors(form);
+
+        var name = document.getElementById('editName').value.trim();
+        var bio = document.getElementById('editBio').value.trim();
+
+        var nameErr = validateRequired(name, 'Họ và tên');
+        if (nameErr) {
+          showFieldError(document.getElementById('editName'), nameErr);
+          return;
+        }
+
+        var updated = Object.assign({}, user, { name: name, bio: bio });
+        CookMateStorage.updateUser(updated).then(function(savedUser) {
+          renderProfile(savedUser);
+          hideEditForm();
+          if (typeof CookMateUI !== 'undefined') CookMateUI.showToast('Cập nhật hồ sơ thành công!', 'success');
+        }).catch(function(error) {
+          if (typeof CookMateUI !== 'undefined') CookMateUI.showToast(error.message || 'Không thể cập nhật hồ sơ.', 'error');
+        });
+      }
+    })();
   </script>
 </body>
 </html>

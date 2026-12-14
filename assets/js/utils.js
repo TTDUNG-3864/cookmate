@@ -42,15 +42,6 @@ function slugify(str) {
 
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
-  if (typeof document !== 'undefined' && document.createElement) {
-    try {
-      var div = document.createElement('div');
-      div.textContent = str;
-      if (div.innerHTML) return div.innerHTML;
-    } catch (e) {
-      // Fallback to regex
-    }
-  }
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -220,17 +211,33 @@ var CATEGORY_PHOTO_MAP = {
   'khai-vi-goi-cuon.svg': 'https://www.cet.edu.vn/wp-content/uploads/2018/11/goi-cuon-tom-thit.jpg'
 };
 
+function getLocalRecipePlaceholder() {
+  return getBasePath() + 'assets/images/placeholders/recipe-placeholder.svg';
+}
+
+function isAdminContextPath() {
+  return typeof window !== 'undefined' && window.location &&
+    (window.location.pathname || '').replace(/\\/g, '/').indexOf('/pages/admin/') !== -1;
+}
+
 function getCategoryFallbackImage(categoryHint) {
+  if (isAdminContextPath()) {
+    return getLocalRecipePlaceholder();
+  }
   var key = String(categoryHint || '').trim().toLowerCase();
   if (CATEGORY_PHOTO_MAP[key]) return CATEGORY_PHOTO_MAP[key];
   return CATEGORY_PHOTO_MAP['1'];
 }
 
 function getImageUrl(url, fallback) {
-  if (!url) return fallback || getCategoryFallbackImage('1');
+  var adminMode = isAdminContextPath();
+  var defaultFallback = adminMode ? getLocalRecipePlaceholder() : (fallback || getCategoryFallbackImage('1'));
+  if (!url) return fallback || defaultFallback;
   if (typeof url === 'string') {
     var trimmed = url.trim();
+    if (!trimmed) return fallback || defaultFallback;
     if (trimmed.toLowerCase().indexOf('categories/') !== -1 && trimmed.toLowerCase().slice(-4) === '.svg') {
+      if (adminMode) return fallback || getLocalRecipePlaceholder();
       var baseName = trimmed.split('/').pop().toLowerCase();
       return CATEGORY_PHOTO_MAP[baseName] || fallback || getCategoryFallbackImage('1');
     }
@@ -243,6 +250,11 @@ function getImageUrl(url, fallback) {
 
 function handleImageError(img, categoryHint) {
   if (!img) return;
+  if (isAdminContextPath() || categoryHint === 'placeholder') {
+    img.onerror = null;
+    img.src = getLocalRecipePlaceholder();
+    return;
+  }
   if (img.dataset && img.dataset.fallbackApplied === '1') {
     img.onerror = null;
     img.src = getPlaceholderUrl(img.alt || 'Món ăn CookMate');
@@ -397,19 +409,51 @@ function _escapeRegExpSearch(str) {
   return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+var _XA_ASCII_EXCEPTIONS_JS = {
+  'xa xiu': 1, 'xa lach': 1, 'xa phong': 1, 'xa bong': 1, 'xa tac': 1, 'xa xi': 1,
+  'ba xa': 1, 'xa nuoc': 1, 'nuoc xa': 1, 'xa hoi': 1, 'xa giao': 1, 'xa xa': 1
+};
+
 function _normNfcWords(text) {
   var s = String(text || '');
   if (s.normalize) s = s.normalize('NFC');
   s = s.toLowerCase().trim();
   var reNonWord = new RegExp('[^' + _VN_WORD_CHAR_SRC + ']+', 'g');
-  return s.replace(reNonWord, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(reNonWord, ' ').replace(/\s+/g, ' ').trim();
+  if (s) {
+    s = _replaceWholePhraseJS(s, 'xả', 'sả', false);
+    s = _replaceWholePhraseJS(s, 'dầu hảo', 'dầu hào', false);
+  }
+  return s;
 }
 
 function _normAsciiWords(text) {
   var s = String(text || '');
   if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   s = s.toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ');
-  return s.replace(/\s+/g, ' ').trim();
+  s = s.replace(/\s+/g, ' ').trim();
+  if (s) {
+    var hasException = Object.keys(_XA_ASCII_EXCEPTIONS_JS).some(function (ex) {
+      return s.indexOf(ex) !== -1;
+    });
+    if (hasException) {
+      var tokens = s.split(' ');
+      var out = [];
+      for (var i = 0; i < tokens.length; i++) {
+        if (tokens[i] === 'xa') {
+          var nextPair = i + 1 < tokens.length ? ('xa ' + tokens[i + 1]) : '';
+          var prevPair = i > 0 ? (tokens[i - 1] + ' xa') : '';
+          out.push((_XA_ASCII_EXCEPTIONS_JS[nextPair] || _XA_ASCII_EXCEPTIONS_JS[prevPair]) ? 'xa' : 'sa');
+        } else {
+          out.push(tokens[i]);
+        }
+      }
+      s = out.join(' ');
+    } else {
+      s = _replaceWholePhraseJS(s, 'xa', 'sa', true);
+    }
+  }
+  return s;
 }
 
 function _hasWholePhraseJS(haystack, needle, isAscii) {

@@ -89,6 +89,10 @@
             <i class="fa-solid fa-carrot"></i>
             <span>Quản lý Nguyên liệu</span>
           </a>
+          <a href="translations.html" class="admin-sidebar__link" data-tooltip="Quản lý bản dịch" title="Quản lý bản dịch">
+            <i class="fa-solid fa-language"></i>
+            <span>Quản lý bản dịch</span>
+          </a>
         </div>
 
         <div class="admin-sidebar__section">
@@ -105,7 +109,7 @@
 
         <div class="admin-sidebar__section">
           <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
-          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" data-action="logout" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span>Đăng xuất</span>
           </button>
@@ -128,8 +132,15 @@
     <!-- Main Content -->
     <main class="admin-main">
       <header class="admin-header">
-        <h1 class="admin-header__title">Quản lý Công thức nấu ăn</h1>
-        <div class="admin-header__actions">
+        <h1 class="admin-header__title">Quản lý &amp; Biên tập Công thức</h1>
+        <div class="admin-header__actions flex items-center gap-2">
+          <button type="button" class="btn btn-outline btn-sm" id="switchTabRecipesBtn">
+            <i class="fa-solid fa-book-open"></i> Danh sách công thức
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="switchTabEditorialBtn">
+            <i class="fa-solid fa-pen-ruler"></i> Hàng đợi biên tập
+            <span class="badge badge-warning text-xs ml-1" id="editorialOpenCountBadge">0</span>
+          </button>
           <a href="recipe-form.html" class="btn btn-primary btn-sm">
             <i class="fa-solid fa-plus"></i> Thêm công thức
           </a>
@@ -138,21 +149,21 @@
 
       <div class="admin-content">
         
-        <div class="admin-card">
+        <div class="admin-card" id="recipesListPanel">
           <div class="admin-card__header flex-wrap gap-3">
             <div class="flex items-center gap-3 flex-1 min-w-[240px]">
               <div class="search-input-wrapper w-full">
                 <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                <input type="text" id="recipeSearchInput" class="search-input" placeholder="Tìm theo tên công thức..." oninput="handleSearchRecipe()">
+                <input type="text" id="recipeSearchInput" class="search-input" placeholder="Tìm theo tên công thức...">
               </div>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
-              <select id="statusFilter" class="form-select form-select-sm" onchange="renderRecipeTable()">
+              <select id="statusFilter" class="form-select form-select-sm">
                 <option value="all">Tất cả trạng thái</option>
                 <option value="approved">Đã duyệt (Công khai)</option>
                 <option value="rejected">Bị từ chối</option>
               </select>
-              <select id="categoryFilter" class="form-select form-select-sm" onchange="renderRecipeTable()">
+              <select id="categoryFilter" class="form-select form-select-sm">
                 <option value="all">Tất cả danh mục</option>
               </select>
               <span class="text-xs text-secondary ml-2">Tổng: <strong id="totalRecipesCount">0</strong></span>
@@ -183,9 +194,114 @@
           </div>
         </div>
 
+        <!-- PANEL 2: HÀNG ĐỢI BIÊN TẬP NỘI DUNG (PHASE 4) -->
+        <div id="editorialQueuePanel" style="display:none;">
+          <div class="grid gap-3 mb-4" style="grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));">
+            <div class="admin-card p-4">
+              <div class="text-xs text-secondary font-bold">Tổng mục biên tập</div>
+              <div class="text-2xl font-bold mt-1" id="edStatTotal">0</div>
+            </div>
+            <div class="admin-card p-4">
+              <div class="text-xs text-secondary font-bold">Cần rà soát</div>
+              <div class="text-2xl font-bold text-warning mt-1" id="edStatNeedsReview">0</div>
+            </div>
+            <div class="admin-card p-4">
+              <div class="text-xs text-secondary font-bold">Chờ xác nhận chủ sở hữu / nguyên liệu</div>
+              <div class="text-2xl font-bold text-danger mt-1" id="edStatOwnerConfirm">0</div>
+            </div>
+            <div class="admin-card p-4">
+              <div class="text-xs text-secondary font-bold">Sẵn sàng phê duyệt</div>
+              <div class="text-2xl font-bold text-primary mt-1" id="edStatReady">0</div>
+            </div>
+            <div class="admin-card p-4">
+              <div class="text-xs text-secondary font-bold">Đã hoàn thành</div>
+              <div class="text-2xl font-bold text-success mt-1" id="edStatCompleted">0</div>
+            </div>
+          </div>
+
+          <div class="admin-card">
+            <div class="admin-card__header flex-wrap gap-3">
+              <div class="flex items-center gap-2 flex-1 min-w-[220px]">
+                <div class="search-input-wrapper w-full">
+                  <i class="fa-solid fa-magnifying-glass search-icon"></i>
+                  <input type="text" id="edSearchInput" class="search-input" placeholder="Tìm theo Recipe ID hoặc tên công thức...">
+                </div>
+              </div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <select id="edGroupFilter" class="form-select form-select-sm">
+                  <option value="all">Tất cả nhóm vấn đề</option>
+                  <option value="RESTORABLE_SOURCE_6">6 món có nguồn gốc xác thực</option>
+                  <option value="PRIORITY_VEG_8">8 món Rau/Chay ưu tiên</option>
+                  <option value="INGREDIENT_CONFIRMATION">#412 Xác nhận nguyên liệu ốc</option>
+                  <option value="METHOD_MISMATCH_15">15 món lệch phương pháp nấu</option>
+                  <option value="TEMPLATE_BOILERPLATE_75">75 món văn mẫu phần đạm</option>
+                </select>
+                <select id="edPriorityFilter" class="form-select form-select-sm">
+                  <option value="all">Tất cả ưu tiên</option>
+                  <option value="CRITICAL">Nghiêm trọng</option>
+                  <option value="HIGH">Cao</option>
+                  <option value="MEDIUM">Trung bình</option>
+                  <option value="LOW">Thấp</option>
+                </select>
+                <select id="edStatusFilter" class="form-select form-select-sm">
+                  <option value="all">Tất cả trạng thái biên tập</option>
+                  <option value="NEEDS_REVIEW">Cần rà soát</option>
+                  <option value="IN_REVIEW">Đang biên tập</option>
+                  <option value="NEEDS_OWNER_CONFIRMATION">Chờ xác nhận nguyên liệu</option>
+                  <option value="READY_FOR_APPROVAL">Sẵn sàng phê duyệt</option>
+                  <option value="COMPLETED">Đã hoàn thành</option>
+                  <option value="REJECTED">Đã từ chối</option>
+                </select>
+                <span class="text-xs text-secondary ml-1">Hiển thị: <strong id="edFilteredCount">0</strong></span>
+              </div>
+            </div>
+
+            <div class="admin-card__body admin-card__body--flush">
+              <div class="table-responsive">
+                <table class="data-table" id="editorialQueueTable">
+                  <thead>
+                    <tr>
+                      <th>Recipe ID</th>
+                      <th>Tên công thức</th>
+                      <th>Người đăng</th>
+                      <th>Ngày đăng</th>
+                      <th>TT duyệt</th>
+                      <th>Loại vấn đề</th>
+                      <th>Ưu tiên</th>
+                      <th>Phụ trách</th>
+                      <th>TT biên tập</th>
+                      <th class="text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="editorialTableBody">
+                    <tr><td colspan="10" class="text-center py-6 text-secondary">Đang tải hàng đợi biên tập...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div id="editorialPagination" class="p-4"></div>
+            </div>
+          </div>
+        </div>
+
       </div>
     </main>
 
+  </div>
+
+  <!-- Modal Chi tiết Biên tập & So sánh Trước / Sau -->
+  <div class="admin-modal-overlay" id="editorialModal" role="dialog" aria-modal="true" aria-labelledby="editorialModalTitle" style="display:none;">
+    <div class="admin-modal-dialog" style="max-width: 1080px; width: 96%; max-height: 92vh; display: flex; flex-direction: column;">
+      <div class="admin-modal-header">
+        <h3 class="admin-modal-title" id="editorialModalTitle"><i class="fa-solid fa-pen-ruler text-primary"></i> Chi tiết biên tập công thức</h3>
+        <button type="button" class="admin-modal-close" onclick="closeEditorialModal()" aria-label="Đóng">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="admin-modal-body" id="editorialModalBody" style="overflow-y: auto; flex: 1;">
+      </div>
+      <div class="admin-modal-footer flex-wrap gap-2" id="editorialModalFooter" style="justify-content: space-between;">
+      </div>
+    </div>
   </div>
 
   <div id="toastContainer" class="toast-container"></div>
@@ -206,9 +322,84 @@
       if (!checkAdminAuth()) return;
 
       setupSidebar();
+      var tabListBtn = document.getElementById('switchTabRecipesBtn');
+      if (tabListBtn) tabListBtn.addEventListener('click', function() { switchAdminRecipesTab('list'); });
+      var tabEdBtn = document.getElementById('switchTabEditorialBtn');
+      if (tabEdBtn) tabEdBtn.addEventListener('click', function() { switchAdminRecipesTab('editorial'); });
+      var recSearch = document.getElementById('recipeSearchInput');
+      if (recSearch) recSearch.addEventListener('input', handleSearchRecipe);
+      var statusFilter = document.getElementById('statusFilter');
+      if (statusFilter) statusFilter.addEventListener('change', renderRecipeTable);
+      var catFilter = document.getElementById('categoryFilter');
+      if (catFilter) catFilter.addEventListener('change', renderRecipeTable);
+      var edSearch = document.getElementById('edSearchInput');
+      if (edSearch) edSearch.addEventListener('input', handleEditorialFilterChange);
+      ['edGroupFilter', 'edPriorityFilter', 'edStatusFilter'].forEach(function(id) {
+        var el = document.getElementById(id);
+        if (el) el.addEventListener('change', handleEditorialFilterChange);
+      });
+      var recTbody = document.getElementById('recipeTableBody');
+      if (recTbody && !recTbody.dataset.bound) {
+        recTbody.dataset.bound = '1';
+        recTbody.addEventListener('click', function(ev) {
+          var delBtn = ev.target && ev.target.closest ? ev.target.closest('.btn-delete-recipe[data-recipe-id]') : null;
+          if (delBtn) openDeleteRecipeModal(Number(delBtn.getAttribute('data-recipe-id')));
+        });
+      }
+      var edTbody = document.getElementById('editorialTableBody');
+      if (edTbody && !edTbody.dataset.bound) {
+        edTbody.dataset.bound = '1';
+        edTbody.addEventListener('click', function(ev) {
+          var edBtn = ev.target && ev.target.closest ? ev.target.closest('[data-open-editorial-id]') : null;
+          if (edBtn) openEditorialModal(Number(edBtn.getAttribute('data-open-editorial-id')));
+        });
+      }
+      var edBody = document.getElementById('editorialModalBody');
+      if (edBody && !edBody.dataset.bound) {
+        edBody.dataset.bound = '1';
+        edBody.addEventListener('input', function(ev) {
+          var target = ev.target;
+          if (!target) return;
+          if (target.classList && target.classList.contains('ed-ing-name')) {
+            handleEdIngNameInput(target);
+          } else if (target.id === 'edDraftDesc') {
+            refreshEdPreviewPane();
+          }
+        });
+        edBody.addEventListener('click', function(ev) {
+          var target = ev.target;
+          if (!target || !target.closest) return;
+          var rmBtn = target.closest('[data-ed-remove-row]');
+          if (rmBtn) {
+            removeEdModalRow(
+              rmBtn,
+              rmBtn.getAttribute('data-ed-remove-row'),
+              rmBtn.getAttribute('data-ed-renumber') === '1'
+            );
+            return;
+          }
+          var rbBtn = target.closest('[data-rollback-side][data-revision-id]');
+          if (rbBtn) {
+            confirmRollbackRevision(
+              Number(rbBtn.getAttribute('data-revision-id')),
+              rbBtn.getAttribute('data-rollback-side')
+            );
+            return;
+          }
+          var edAct = target.closest('[data-ed-action]');
+          if (edAct) {
+            var act = edAct.getAttribute('data-ed-action');
+            if (act === 'load-verified-source') loadVerifiedSourceIntoDraft();
+            else if (act === 'refresh-preview') refreshEdPreviewPane();
+            else if (act === 'add-ing') addEdModalIngRow();
+            else if (act === 'add-step') addEdModalStepRow();
+          }
+        });
+      }
       populateCategorySelect();
       renderRecipeTable();
       updatePendingBadge();
+      initEditorialWorkspace();
     });
 
     function checkAdminAuth() {
@@ -331,13 +522,14 @@
           statusBadge = '<span class="badge badge-danger text-xs" title="' + escapeHtml(r.rejectionReason || '') + '"><i class="fa-solid fa-xmark mr-1"></i> Bị từ chối</span>';
         }
 
-        var rowImg = typeof getImageUrl === 'function' ? getImageUrl(r.image || r.imageUrl, typeof getCategoryFallbackImage === 'function' ? getCategoryFallbackImage(r.categoryId) : '../../assets/images/categories/mon-chinh.svg') : (r.image || r.imageUrl || '../../assets/images/categories/mon-chinh.svg');
+        var fallbackImg = '../../assets/images/placeholders/recipe-placeholder.svg';
+        var rowImg = typeof getImageUrl === 'function' ? getImageUrl(r.image || r.imageUrl, fallbackImg) : (r.image || r.imageUrl || fallbackImg);
 
         return `
           <tr id="admin-recipe-row-${r.id}">
             <td>${offset + index + 1}</td>
             <td>
-              <img src="${escapeHtml(rowImg)}" alt="" style="width: 44px; height: 44px; border-radius: 8px; object-fit: cover;" onerror="handleImageError(this, '${escapeHtml(String(r.categoryId || ''))}')">
+              <img src="${escapeHtml(rowImg)}" alt="${escapeHtml(r.title || r.name || '')}" style="width: 44px; height: 44px; border-radius: 8px; object-fit: cover;" data-img-fallback="placeholder">
             </td>
             <td>
               <strong>${escapeHtml(r.title || r.name)}</strong>
@@ -359,11 +551,18 @@
                     <i class="fa-solid fa-clipboard-check"></i>
                   </a>
                 ` : ''}
-                <a href="../recipe-detail.html?id=${r.id}" class="btn btn-ghost btn-sm" title="Xem trên web" target="_blank">
-                  <i class="fa-solid fa-arrow-up-right-from-square text-primary"></i>
+                <a href="review-recipe.html?id=${r.id}" class="btn btn-ghost btn-sm" title="Xem chi tiết kiểm duyệt">
+                  <i class="fa-solid fa-eye text-secondary"></i>
                 </a>
+                <a href="recipe-form.html?id=${r.id}" class="btn btn-ghost btn-sm" title="Chỉnh sửa công thức">
+                  <i class="fa-solid fa-pen-to-square text-primary"></i>
+                </a>
+                ${status === 'approved' ? `
+                  <a href="../recipe-detail.html?id=${r.id}" class="btn btn-ghost btn-sm" title="Xem trên web" target="_blank">
+                    <i class="fa-solid fa-arrow-up-right-from-square text-primary"></i>
+                  </a>
+                ` : ''}
                 <button type="button" class="btn btn-ghost btn-sm text-danger btn-delete-recipe"
-                        onclick="openDeleteRecipeModal(${r.id})"
                         title="Xóa công thức"
                         data-tooltip="Xóa công thức"
                         aria-label="Xóa công thức"
@@ -432,6 +631,972 @@
             CookMateUI.showToast((err && err.message) || 'Không thể xóa công thức.', 'error');
           });
         });
+      }
+    };
+
+    // =========================================================================
+    // PHASE 4: HÀNG ĐỢI BIÊN TẬP NỘI DUNG & KHÔI PHỤC CÓ XÁC NHẬN
+    // =========================================================================
+    var edPageState = {
+      activeTab: 'list',
+      page: 1,
+      limit: 20,
+      detail: null,
+      filterTimer: null
+    };
+
+    window.switchAdminRecipesTab = function(tabName) {
+      edPageState.activeTab = tabName === 'editorial' ? 'editorial' : 'list';
+      var listPanel = document.getElementById('recipesListPanel');
+      var edPanel = document.getElementById('editorialQueuePanel');
+      var btnList = document.getElementById('switchTabRecipesBtn');
+      var btnEd = document.getElementById('switchTabEditorialBtn');
+
+      if (listPanel) listPanel.style.display = edPageState.activeTab === 'list' ? 'block' : 'none';
+      if (edPanel) edPanel.style.display = edPageState.activeTab === 'editorial' ? 'block' : 'none';
+      if (btnList) {
+        btnList.classList.toggle('btn-primary', edPageState.activeTab === 'list');
+        btnList.classList.toggle('btn-outline', edPageState.activeTab !== 'list');
+      }
+      if (btnEd) {
+        btnEd.classList.toggle('btn-primary', edPageState.activeTab === 'editorial');
+        btnEd.classList.toggle('btn-outline', edPageState.activeTab !== 'editorial');
+      }
+      if (edPageState.activeTab === 'editorial') {
+        loadEditorialQueue(edPageState.page);
+      } else {
+        renderRecipeTable();
+      }
+    };
+
+    function initEditorialWorkspace() {
+      var params = new URLSearchParams(window.location.search);
+      var initTab = params.get('tab') === 'editorial' ? 'editorial' : 'list';
+      var openId = params.get('editorialId');
+      switchAdminRecipesTab(initTab);
+      if (initTab === 'list' && CookMateStorage.getEditorialStats) {
+        CookMateStorage.getEditorialStats().then(updateEditorialStatsUI).catch(function(){});
+      }
+      if (openId) {
+        switchAdminRecipesTab('editorial');
+        openEditorialModal(parseInt(openId, 10));
+      }
+    }
+
+    function updateEditorialStatsUI(stats) {
+      if (!stats) return;
+      var bySt = stats.byStatus || {};
+      var openCount = Number(bySt.NEEDS_REVIEW || 0) + Number(bySt.IN_REVIEW || 0) +
+                      Number(bySt.NEEDS_OWNER_CONFIRMATION || 0) + Number(bySt.READY_FOR_APPROVAL || 0);
+      var badge = document.getElementById('editorialOpenCountBadge');
+      if (badge) badge.textContent = openCount;
+
+      var setTxt = function(id, val) {
+        var el = document.getElementById(id);
+        if (el) el.textContent = Number(val || 0);
+      };
+      setTxt('edStatTotal', stats.total);
+      setTxt('edStatNeedsReview', bySt.NEEDS_REVIEW);
+      setTxt('edStatOwnerConfirm', bySt.NEEDS_OWNER_CONFIRMATION);
+      setTxt('edStatReady', bySt.READY_FOR_APPROVAL);
+      setTxt('edStatCompleted', bySt.COMPLETED);
+    }
+
+    window.handleEditorialFilterChange = function() {
+      clearTimeout(edPageState.filterTimer);
+      edPageState.filterTimer = setTimeout(function() {
+        edPageState.page = 1;
+        loadEditorialQueue(1);
+      }, 220);
+    };
+
+    window.loadEditorialQueue = function(pageNum) {
+      if (!CookMateStorage.listEditorialQueue) return;
+      edPageState.page = pageNum || 1;
+      var q = (document.getElementById('edSearchInput') || {}).value || '';
+      var grp = (document.getElementById('edGroupFilter') || {}).value || 'all';
+      var pri = (document.getElementById('edPriorityFilter') || {}).value || 'all';
+      var st = (document.getElementById('edStatusFilter') || {}).value || 'all';
+
+      CookMateStorage.listEditorialQueue({
+        q: q.trim(),
+        queue_group: grp,
+        priority: pri,
+        editorial_status: st,
+        page: edPageState.page,
+        limit: edPageState.limit
+      }).then(function(res) {
+        updateEditorialStatsUI(res.stats);
+        renderEditorialTable(res);
+      }).catch(function(err) {
+        var tbody = document.getElementById('editorialTableBody');
+        if (tbody) {
+          tbody.innerHTML = '<tr><td colspan="10" class="text-center py-6 text-danger">' +
+            escapeHtml((err && err.message) || 'Không thể tải hàng đợi biên tập.') + '</td></tr>';
+        }
+      });
+    };
+
+    function renderPriorityBadge(pr) {
+      var map = {
+        CRITICAL: 'badge-danger',
+        HIGH: 'badge-warning',
+        MEDIUM: 'badge-info',
+        LOW: 'badge-secondary'
+      };
+      return '<span class="badge ' + (map[pr] || 'badge-secondary') + ' text-xs">' + escapeHtml(pr || 'MEDIUM') + '</span>';
+    }
+
+    function renderEditorialStatusBadge(st) {
+      var map = {
+        NEEDS_REVIEW: 'badge-warning',
+        IN_REVIEW: 'badge-info',
+        NEEDS_OWNER_CONFIRMATION: 'badge-danger',
+        READY_FOR_APPROVAL: 'badge-primary',
+        COMPLETED: 'badge-success',
+        REJECTED: 'badge-danger'
+      };
+      return '<span class="badge ' + (map[st] || 'badge-secondary') + ' text-xs">' + escapeHtml(st || 'NEEDS_REVIEW') + '</span>';
+    }
+
+    function renderEditorialTable(data) {
+      var tbody = document.getElementById('editorialTableBody');
+      var countEl = document.getElementById('edFilteredCount');
+      var pagEl = document.getElementById('editorialPagination');
+      if (!tbody) return;
+      var items = (data && data.items) || [];
+      if (countEl) countEl.textContent = Number((data && data.total) || 0);
+
+      if (!items.length) {
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center py-6 text-secondary">Không có công thức nào khớp bộ lọc biên tập.</td></tr>';
+        if (pagEl) pagEl.innerHTML = '';
+        return;
+      }
+
+      tbody.innerHTML = items.map(function(item) {
+        var recSt = String(item.recipeStatus || '').toUpperCase();
+        var recStBadge = recSt === 'APPROVED'
+          ? '<span class="badge badge-success text-xs">APPROVED</span>'
+          : (recSt === 'REJECTED'
+            ? '<span class="badge badge-danger text-xs">REJECTED</span>'
+            : '<span class="badge badge-warning text-xs">PENDING</span>');
+        var createdTxt = item.recipeCreatedAt
+          ? (typeof formatDateTimeVN === 'function' ? formatDateTimeVN(item.recipeCreatedAt) : item.recipeCreatedAt.slice(0, 10))
+          : '-';
+        var updatedTxt = item.updatedAt
+          ? (typeof formatDateTimeVN === 'function' ? formatDateTimeVN(item.updatedAt) : item.updatedAt.slice(0, 10))
+          : '';
+        var reasonSnippet = item.editorialReason
+          ? (item.editorialReason.length > 90 ? item.editorialReason.slice(0, 90) + '...' : item.editorialReason)
+          : '';
+
+        return (
+          '<tr id="ed-row-' + item.recipeId + '">' +
+            '<td><strong>#' + item.recipeId + '</strong></td>' +
+            '<td>' +
+              '<strong>' + escapeHtml(item.title) + '</strong>' +
+              (item.hasVerifiedSource ? ' <span class="badge badge-success text-[10px]">Có nguồn gốc</span>' : '') +
+              (item.hasDraft ? ' <span class="badge badge-info text-[10px]">Có bản nháp</span>' : '') +
+              '<div class="text-xs text-secondary mt-1">' + escapeHtml(item.categoryName || '') + '</div>' +
+              (reasonSnippet ? '<div class="text-[11px] text-secondary mt-1" title="' + escapeHtml(item.editorialReason || '') + '">' + escapeHtml(reasonSnippet) + '</div>' : '') +
+            '</td>' +
+            '<td class="text-xs">' + escapeHtml(item.authorName || '-') + '</td>' +
+            '<td class="text-xs text-secondary">' + escapeHtml(createdTxt) + '</td>' +
+            '<td>' + recStBadge + '</td>' +
+            '<td><span class="badge badge-secondary text-xs">' + escapeHtml(item.issueType) + '</span></td>' +
+            '<td>' + renderPriorityBadge(item.priority) + '</td>' +
+            '<td class="text-xs">' +
+              '<div>' + escapeHtml(item.assignedToName || 'Chưa gán') + '</div>' +
+              (item.reviewedByName ? '<div class="text-[11px] text-secondary">Duyệt: ' + escapeHtml(item.reviewedByName) + '</div>' : '') +
+              (updatedTxt ? '<div class="text-[11px] text-secondary">' + escapeHtml(updatedTxt) + '</div>' : '') +
+            '</td>' +
+            '<td>' + renderEditorialStatusBadge(item.editorialStatus) + '</td>' +
+            '<td class="text-right">' +
+              '<button type="button" class="btn btn-outline btn-sm" data-open-editorial-id="' + item.recipeId + '">' +
+                '<i class="fa-solid fa-pen-ruler"></i> Biên tập' +
+              '</button>' +
+            '</td>' +
+          '</tr>'
+        );
+      }).join('');
+
+      if (pagEl && typeof CookMateUI !== 'undefined') {
+        window.goToEditorialPage = function(p) { loadEditorialQueue(p); };
+        pagEl.innerHTML = CookMateUI.createPagination(Number(data.page || 1), Number(data.totalPages || 1), 'goToEditorialPage');
+      }
+    }
+
+    window.openEditorialModal = function(recipeId) {
+      var modal = document.getElementById('editorialModal');
+      var body = document.getElementById('editorialModalBody');
+      var footer = document.getElementById('editorialModalFooter');
+      if (!modal || !body) return;
+      modal.style.display = 'flex';
+      modal.classList.add('is-open');
+      body.innerHTML = '<div class="text-center py-8"><span class="spinner"></span><p class="text-xs text-secondary mt-2">Đang tải dữ liệu đối chiếu công thức #' + recipeId + '...</p></div>';
+      if (footer) footer.innerHTML = '';
+
+      CookMateStorage.getEditorialDetail(recipeId).then(function(detail) {
+        edPageState.detail = detail;
+        renderEditorialModalContent(detail);
+      }).catch(function(err) {
+        body.innerHTML = '<div class="p-6 text-center text-danger">' + escapeHtml((err && err.message) || 'Không thể tải chi tiết biên tập.') + '</div>';
+      });
+    };
+
+    window.closeEditorialModal = function() {
+      var modal = document.getElementById('editorialModal');
+      if (modal) {
+        modal.classList.remove('is-open');
+        modal.style.display = 'none';
+      }
+      edPageState.detail = null;
+    };
+
+    function buildIngredientOptionsDatalist() {
+      var allIngs = (CookMateStorage.getAllIngredients && CookMateStorage.getAllIngredients()) || [];
+      return '<datalist id="edCanonicalIngDatalist">' + allIngs.map(function(ing) {
+        return '<option value="' + escapeHtml(ing.name || '') + '">ID #' + ing.id + ' (' + escapeHtml(ing.category || '') + ')</option>';
+      }).join('') + '</datalist>';
+    }
+
+    function matchExactCanonicalIng(nameStr) {
+      var norm = String(nameStr || '').trim().toLowerCase().replace(/\s+/g, ' ');
+      if (!norm) return null;
+      var allIngs = (CookMateStorage.getAllIngredients && CookMateStorage.getAllIngredients()) || [];
+      for (var i = 0; i < allIngs.length; i++) {
+        var cand = String(allIngs[i].name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (cand === norm) return allIngs[i];
+      }
+      return null;
+    }
+
+    window.addEdModalIngRow = function(ingObj) {
+      var container = document.getElementById('edDraftIngRows');
+      if (!container) return;
+      var item = ingObj || { ingredient_id: null, name: '', amount: '', unit: 'g', note: '' };
+      var row = document.createElement('div');
+      row.className = 'ed-ing-row flex items-center gap-2 mb-2 flex-wrap';
+      var iidVal = item.ingredient_id != null ? String(item.ingredient_id) : '';
+      row.innerHTML =
+        '<input type="text" list="edCanonicalIngDatalist" class="form-input ed-ing-name" style="flex:2;min-width:170px;" placeholder="Chọn nguyên liệu từ DB..." value="' + escapeHtml(item.name || '') + '">' +
+        '<input type="number" class="form-input ed-ing-id" style="width:92px;" placeholder="Ing ID" value="' + escapeHtml(iidVal) + '" title="Ingredient ID chuẩn trong bảng ingredients">' +
+        '<input type="text" class="form-input ed-ing-amount" style="width:95px;" placeholder="Định lượng" value="' + escapeHtml(String(item.amount || '')) + '">' +
+        '<input type="text" class="form-input ed-ing-unit" style="width:85px;" placeholder="Đơn vị" value="' + escapeHtml(item.unit || '') + '">' +
+        '<button type="button" class="btn btn-ghost btn-sm text-danger" data-ed-remove-row=".ed-ing-row" title="Xóa dòng"><i class="fa-solid fa-trash"></i></button>';
+      container.appendChild(row);
+    };
+
+    window.handleEdIngNameInput = function(inputEl) {
+      var row = inputEl.closest('.ed-ing-row');
+      if (!row) return;
+      var idInput = row.querySelector('.ed-ing-id');
+      var unitInput = row.querySelector('.ed-ing-unit');
+      var hit = matchExactCanonicalIng(inputEl.value);
+      if (hit && idInput) {
+        idInput.value = hit.id;
+        if (unitInput && !unitInput.value.trim()) {
+          unitInput.value = String(hit.unit || 'g').replace(/^100/, '') || 'g';
+        }
+      }
+    };
+
+    window.addEdModalStepRow = function(stepObj) {
+      var container = document.getElementById('edDraftStepRows');
+      if (!container) return;
+      var idx = container.querySelectorAll('.ed-step-row').length + 1;
+      var st = stepObj || { step: idx, title: 'Bước ' + idx, description: '', time: 0, tip: '' };
+      var row = document.createElement('div');
+      row.className = 'ed-step-row p-3 mb-2 rounded border';
+      row.style.background = '#FAFAF9';
+      row.innerHTML =
+        '<div class="flex items-center justify-between gap-2 mb-2">' +
+          '<strong class="text-xs ed-step-label">Bước ' + idx + '</strong>' +
+          '<div class="flex items-center gap-2">' +
+            '<input type="text" class="form-input form-input-sm ed-step-title" style="width:200px;" placeholder="Tiêu đề bước" value="' + escapeHtml(st.title || ('Bước ' + idx)) + '">' +
+            '<input type="number" class="form-input form-input-sm ed-step-time" style="width:85px;" min="0" placeholder="Phút" value="' + Number(st.time || 0) + '">' +
+            '<button type="button" class="btn btn-ghost btn-sm text-danger" data-ed-remove-row=".ed-step-row" data-ed-renumber="1"><i class="fa-solid fa-trash"></i></button>' +
+          '</div>' +
+        '</div>' +
+        '<textarea class="form-input form-textarea ed-step-desc" rows="2" placeholder="Hướng dẫn chế biến xác thực...">' + escapeHtml(st.description || '') + '</textarea>';
+      container.appendChild(row);
+    };
+
+    window.removeEdModalRow = function(btn, selector, renumber) {
+      var row = btn.closest(selector);
+      var parent = row && row.parentElement;
+      if (!parent || parent.querySelectorAll(selector).length <= 1) {
+        if (typeof CookMateUI !== 'undefined') CookMateUI.showToast('Cần giữ lại ít nhất 1 dòng.', 'warning');
+        return;
+      }
+      row.remove();
+      if (renumber) {
+        var labels = parent.querySelectorAll('.ed-step-label');
+        for (var i = 0; i < labels.length; i++) {
+          labels[i].textContent = 'Bước ' + (i + 1);
+        }
+      }
+    };
+
+    window.loadVerifiedSourceIntoDraft = function() {
+      var det = edPageState.detail;
+      if (!det || !det.verifiedSource) return;
+      var stepContainer = document.getElementById('edDraftStepRows');
+      if (!stepContainer) return;
+      stepContainer.innerHTML = '';
+      (det.verifiedSource.steps || []).forEach(function(s) {
+        addEdModalStepRow(s);
+      });
+      refreshEdPreviewPane();
+      if (typeof CookMateUI !== 'undefined') {
+        CookMateUI.showToast('Đã nạp 5 bước gốc xác thực từ seed.py & cookmate.db vào khung biên tập.', 'info');
+      }
+    };
+
+    function collectEditorialFormPayload() {
+      var desc = (document.getElementById('edDraftDesc') || {}).value || '';
+      var edStatus = (document.getElementById('edWorkflowStatusSelect') || {}).value || 'IN_REVIEW';
+      var editorNote = (document.getElementById('edEditorNote') || {}).value || '';
+      var confirmEl = document.getElementById('edConfirmMainIngCheckbox');
+      var ingConfirmed = confirmEl ? Boolean(confirmEl.checked) : true;
+
+      var ings = [];
+      var ingRows = document.querySelectorAll('#edDraftIngRows .ed-ing-row');
+      for (var i = 0; i < ingRows.length; i++) {
+        var nm = (ingRows[i].querySelector('.ed-ing-name') || {}).value || '';
+        var rawId = (ingRows[i].querySelector('.ed-ing-id') || {}).value || '';
+        var amt = (ingRows[i].querySelector('.ed-ing-amount') || {}).value || '';
+        var unit = (ingRows[i].querySelector('.ed-ing-unit') || {}).value || '';
+        if (nm.trim()) {
+          ings.push({
+            name: nm.trim(),
+            ingredient_id: rawId.trim() !== '' ? parseInt(rawId, 10) : null,
+            amount: amt.trim(),
+            unit: unit.trim()
+          });
+        }
+      }
+
+      var steps = [];
+      var stepRows = document.querySelectorAll('#edDraftStepRows .ed-step-row');
+      for (var j = 0; j < stepRows.length; j++) {
+        var stTitle = (stepRows[j].querySelector('.ed-step-title') || {}).value || ('Bước ' + (j + 1));
+        var stTime = parseInt((stepRows[j].querySelector('.ed-step-time') || {}).value, 10) || 0;
+        var stDesc = (stepRows[j].querySelector('.ed-step-desc') || {}).value || '';
+        if (stDesc.trim()) {
+          steps.push({
+            step: j + 1,
+            title: stTitle.trim(),
+            time: stTime,
+            description: stDesc.trim()
+          });
+        }
+      }
+
+      return {
+        description: desc.trim(),
+        editorialStatus: edStatus,
+        ingredientConfirmed: ingConfirmed,
+        ingredients: ings,
+        steps: steps,
+        editorNote: editorNote.trim()
+      };
+    }
+
+    window.refreshEdPreviewPane = function() {
+      var box = document.getElementById('edAfterPreviewBox');
+      if (!box) return;
+      var p = collectEditorialFormPayload();
+      var html = '<div class="text-xs mb-2"><strong>Mô tả sau biên tập:</strong> ' + escapeHtml(p.description || '-') + '</div>';
+      html += '<div class="text-xs mb-2"><strong>Nguyên liệu (' + p.ingredients.length + '):</strong><ul style="margin:4px 0 0 16px;">' +
+        p.ingredients.map(function(i) {
+          return '<li>' + escapeHtml(i.name) + ': <strong>' + escapeHtml(i.amount || '?') + ' ' + escapeHtml(i.unit || '') + '</strong> ' +
+            (i.ingredient_id ? '<span class="badge badge-success text-[10px]">ID #' + i.ingredient_id + '</span>' : '<span class="badge badge-danger text-[10px]">Chưa gắn ID</span>') + '</li>';
+        }).join('') + '</ul></div>';
+      html += '<div class="text-xs"><strong>Các bước nấu (' + p.steps.length + ' bước):</strong><ol style="margin:4px 0 0 18px;">' +
+        p.steps.map(function(s) {
+          return '<li class="mb-1">' + escapeHtml(s.description) + '</li>';
+        }).join('') + '</ol></div>';
+      box.innerHTML = html;
+    };
+
+    function formatEditorialTimestamp(ts) {
+      if (!ts) return '-';
+      if (typeof formatDateTimeVN === 'function') {
+        var formatted = formatDateTimeVN(ts);
+        if (formatted) return formatted;
+      }
+      return String(ts);
+    }
+
+    function renderRevisionActionBadge(actionType) {
+      var act = String(actionType || 'EDITORIAL_APPLY').toUpperCase();
+      var map = {
+        SOURCE_RESTORATION: 'badge-success',
+        EDITORIAL_APPLY: 'badge-primary',
+        RESUBMIT_FOR_APPROVAL: 'badge-info',
+        CONTAINMENT_HOLD_PENDING: 'badge-warning',
+        EDITORIAL_REJECT: 'badge-danger',
+        EDITORIAL_ROLLBACK: 'badge-secondary',
+        EDITORIAL_TICKET_UPDATE: 'badge-secondary'
+      };
+      return '<span class="badge ' + (map[act] || 'badge-secondary') + ' text-[10px]">' + escapeHtml(act) + '</span>';
+    }
+
+    function renderRevisionSnapshotSummary(snap, sideTitle) {
+      if (!snap || typeof snap !== 'object') {
+        return '<div class="text-xs text-secondary"><em>Không có dữ liệu snapshot ' + escapeHtml(sideTitle) + '.</em></div>';
+      }
+      var ings = Array.isArray(snap.ingredients) ? snap.ingredients : [];
+      var steps = Array.isArray(snap.steps) ? snap.steps : [];
+      var statusBadge = snap.status
+        ? '<span class="badge ' + (snap.status === 'APPROVED' ? 'badge-success' : (snap.status === 'REJECTED' ? 'badge-danger' : 'badge-warning')) + ' text-[10px]">' + escapeHtml(snap.status) + '</span>'
+        : '';
+
+      var ingsHtml = ings.length
+        ? ('<ul style="margin:4px 0 0 16px;">' + ings.map(function(i) {
+            var iid = i.ingredient_id != null ? i.ingredient_id : i.ingredientId;
+            return '<li>' + escapeHtml(i.name || i.ingredient_name || '') + ': <strong>' + escapeHtml(String(i.amount || '-')) + ' ' + escapeHtml(i.unit || '') + '</strong> ' +
+              (iid ? '<span class="badge badge-info text-[10px]">ID #' + iid + '</span>' : '<span class="badge badge-warning text-[10px]">NULL</span>') + '</li>';
+          }).join('') + '</ul>')
+        : '<div class="text-secondary">Không có nguyên liệu.</div>';
+
+      var stepsHtml = steps.length
+        ? ('<ol style="margin:4px 0 0 16px;">' + steps.map(function(s) {
+            var desc = typeof s === 'string' ? s : (s.description || s.instruction || '');
+            return '<li class="mb-1">' + escapeHtml(desc) + '</li>';
+          }).join('') + '</ol>')
+        : '<div class="text-secondary">Không có bước nấu.</div>';
+
+      return (
+        '<div class="font-bold mb-1">' + escapeHtml(sideTitle) + ' ' + statusBadge + '</div>' +
+        (snap.rejection_reason ? '<div class="text-danger mb-1"><strong>Lý do từ chối:</strong> ' + escapeHtml(snap.rejection_reason) + '</div>' : '') +
+        '<div class="mb-1"><strong>Mô tả:</strong> ' + escapeHtml(snap.description || '-') + '</div>' +
+        '<div class="mb-1"><strong>Nguyên liệu (' + ings.length + '):</strong>' + ingsHtml + '</div>' +
+        '<div><strong>Các bước (' + steps.length + '):</strong>' + stepsHtml + '</div>'
+      );
+    }
+
+    function renderRevisionHistorySection(detail) {
+      var revisions = (detail && Array.isArray(detail.revisions)) ? detail.revisions : [];
+      var cur = (detail && detail.current) || {};
+      var q = (detail && detail.queue) || {};
+      var recStatus = String(cur.status || (detail && detail.status) || '').toUpperCase();
+      var edStatus = String(q.editorialStatus || (detail && detail.editorialStatus) || '').toUpperCase();
+      var isFixed301_344 = (Number(cur.recipe_id) === 301 || Number(cur.recipe_id) === 344);
+      var showSafetyWarn = (recStatus === 'APPROVED' || edStatus === 'COMPLETED');
+
+      var headerHtml =
+        '<div class="flex items-center justify-between flex-wrap gap-2">' +
+          '<h4 class="text-sm font-bold m-0"><i class="fa-solid fa-clock-rotate-left text-primary"></i> Lịch sử phiên bản &amp; So sánh Trước / Sau (' + revisions.length + ')</h4>' +
+          (showSafetyWarn
+            ? '<span class="text-[11px] text-warning font-semibold"><i class="fa-solid fa-shield-halved"></i> Khóa an toàn: khôi phục bản TRƯỚC chưa xác thực sẽ tự hạ về PENDING / NEEDS_REVIEW</span>'
+            : '') +
+        '</div>';
+
+      if (!revisions.length) {
+        return (
+          '<div class="ed-revisions-section" id="edRevisionHistorySection">' +
+            headerHtml +
+            '<p class="text-xs text-secondary mt-2 mb-0">Chưa có phiên bản lịch sử nào được ghi nhận cho công thức này.</p>' +
+          '</div>'
+        );
+      }
+
+      var cardsHtml = revisions.map(function(rv) {
+        var revId = rv.revisionId != null ? rv.revisionId : rv.id;
+        var beforeSnap = rv.before || rv.beforeSnapshot || null;
+        var afterSnap = rv.after || rv.afterSnapshot || null;
+        var rollbackButtonsHtml = isFixed301_344
+          ? ''
+          : (
+              '<div class="ed-revision-actions">' +
+                '<button type="button" class="btn btn-outline btn-xs ed-rollback-before-btn" data-revision-id="' + revId + '" data-rollback-side="before" title="Khôi phục trạng thái trước chỉnh sửa">' +
+                  '<i class="fa-solid fa-rotate-left"></i> Khôi phục Trước (Before)' +
+                '</button>' +
+                '<button type="button" class="btn btn-outline btn-xs ed-rollback-after-btn" data-revision-id="' + revId + '" data-rollback-side="after" title="Khôi phục trạng thái sau chỉnh sửa">' +
+                  '<i class="fa-solid fa-rotate-right"></i> Khôi phục Sau (After)' +
+                '</button>' +
+              '</div>'
+            );
+
+        return (
+          '<div class="ed-revision-card" id="ed-rev-card-' + revId + '">' +
+            '<div class="ed-revision-card__header">' +
+              '<div class="flex items-center gap-2 flex-wrap">' +
+                '<strong class="text-xs">Phiên bản #' + revId + '</strong>' +
+                renderRevisionActionBadge(rv.actionType) +
+              '</div>' +
+              rollbackButtonsHtml +
+            '</div>' +
+            '<div class="ed-revision-card__meta">' +
+              '<span><i class="fa-solid fa-user-pen"></i> <strong>Người thực hiện:</strong> ' + escapeHtml(rv.actedByName || 'Hệ thống') + '</span>' +
+              '<span><i class="fa-regular fa-clock"></i> <strong>Thời gian:</strong> ' + escapeHtml(formatEditorialTimestamp(rv.createdAt)) + '</span>' +
+              '<span><i class="fa-solid fa-book"></i> <strong>Nguồn:</strong> ' + escapeHtml(rv.sourceReference || '-') + '</span>' +
+            '</div>' +
+            (rv.editorNote ? '<div class="text-xs mb-1"><strong>Ghi chú:</strong> ' + escapeHtml(rv.editorNote) + '</div>' : '') +
+            '<details class="ed-revision-diff">' +
+              '<summary><i class="fa-solid fa-code-compare"></i> Xem chi tiết đối chiếu Trước / Sau (Before vs After)</summary>' +
+              '<div class="ed-revision-diff-grid">' +
+                '<div class="ed-diff-col ed-diff-col--before">' + renderRevisionSnapshotSummary(beforeSnap, 'TRƯỚC (Before)') + '</div>' +
+                '<div class="ed-diff-col ed-diff-col--after">' + renderRevisionSnapshotSummary(afterSnap, 'SAU (After)') + '</div>' +
+              '</div>' +
+            '</details>' +
+          '</div>'
+        );
+      }).join('');
+
+      return (
+        '<div class="ed-revisions-section" id="edRevisionHistorySection">' +
+          headerHtml +
+          '<div class="ed-revisions-list">' + cardsHtml + '</div>' +
+        '</div>'
+      );
+    }
+
+    function renderEditorialModalContent(detail) {
+      var body = document.getElementById('editorialModalBody');
+      var footer = document.getElementById('editorialModalFooter');
+      var titleEl = document.getElementById('editorialModalTitle');
+      if (!body || !detail) return;
+
+      var cur = detail.current || {};
+      var q = detail.queue || {};
+      var draft = detail.draft || {
+        description: cur.description,
+        ingredients: cur.ingredients,
+        steps: cur.steps,
+        editorNote: ''
+      };
+      var recStatus = String(cur.status || detail.status || '').toUpperCase();
+      var edStatus = String(q.editorialStatus || detail.editorialStatus || 'NEEDS_REVIEW').toUpperCase();
+      var rejectionReason = cur.rejection_reason || detail.rejectionReason || '';
+      var isFixedRejected = (Number(cur.recipe_id) === 301 || Number(cur.recipe_id) === 344);
+      var isLocked412 = Boolean(q.requiresIngredientConfirmation && !q.ingredientConfirmed);
+      var canStandardApprove = (recStatus === 'PENDING' && edStatus === 'READY_FOR_APPROVAL' && !isLocked412);
+
+      if (titleEl) {
+        titleEl.innerHTML = '<i class="fa-solid fa-pen-ruler text-primary"></i> Biên tập #' + cur.recipe_id + ' — ' + escapeHtml(cur.title);
+      }
+
+      var curStepsHtml = (cur.steps || []).map(function(s) {
+        return '<li class="mb-1"><strong>Bước ' + s.step + ':</strong> ' + escapeHtml(s.description) + '</li>';
+      }).join('');
+      var unlinkedCount = 0;
+      var curIngsHtml = (cur.ingredients || []).map(function(i) {
+        if (!i.ingredient_id) unlinkedCount += 1;
+        return '<li>' + escapeHtml(i.name) + ': <strong>' + escapeHtml(i.amount || '-') + ' ' + escapeHtml(i.unit || '') + '</strong> ' +
+          (i.ingredient_id ? '<span class="badge badge-info text-[10px]">ID #' + i.ingredient_id + '</span>' : '<span class="badge badge-danger text-[10px]">ID: NULL (Chưa gắn DB)</span>') + '</li>';
+      }).join('');
+
+      var sourceCompareHtml = '';
+      if (detail.verifiedSource && Array.isArray(detail.verifiedSource.steps) && detail.verifiedSource.steps.length) {
+        var checkedSources = Array.isArray(detail.verifiedSource.sources_checked)
+          ? detail.verifiedSource.sources_checked.join(', ')
+          : (q.sourceReference || detail.sourceReference || 'Nguồn nội bộ');
+        sourceCompareHtml =
+          '<div class="ed-source-box ed-source-box--verified" id="edVerificationSourcePanel">' +
+            '<div class="flex items-center justify-between flex-wrap gap-2 mb-2">' +
+              '<strong class="text-xs"><i class="fa-solid fa-check-double"></i> Nguồn gốc xác thực (' + escapeHtml(checkedSources) + '):</strong>' +
+              '<button type="button" class="btn btn-outline btn-sm" data-ed-action="load-verified-source"><i class="fa-solid fa-rotate-left"></i> Nạp ' + detail.verifiedSource.steps.length + ' bước gốc vào khung biên tập</button>' +
+            '</div>' +
+            '<ol class="text-xs" style="margin:0 0 0 18px;">' +
+              detail.verifiedSource.steps.map(function(s) { return '<li class="mb-1">' + escapeHtml(s.description) + '</li>'; }).join('') +
+            '</ol>' +
+          '</div>';
+      } else if (String(q.issueType || '').toUpperCase() === 'INSUFFICIENT EVIDENCE') {
+        sourceCompareHtml =
+          '<div class="ed-source-box ed-source-box--danger" id="edVerificationSourcePanel">' +
+            '<div class="text-xs font-bold mb-1"><i class="fa-solid fa-circle-exclamation"></i> INSUFFICIENT EVIDENCE — Chưa có nguồn bước gốc xác thực</div>' +
+            '<div class="text-xs"><strong>Tham chiếu đã kiểm tra:</strong> ' + escapeHtml(q.sourceReference || detail.sourceReference || '-') + '. Không tự bịa bước nấu hoặc sao chép từ web/AI chưa kiểm chứng.</div>' +
+          '</div>';
+      } else {
+        sourceCompareHtml =
+          '<div class="ed-source-box ed-source-box--warn" id="edVerificationSourcePanel">' +
+            '<div class="text-xs font-bold mb-1"><i class="fa-solid fa-triangle-exclamation"></i> Nguồn đối chiếu &amp; Trạng thái xác thực:</div>' +
+            '<div class="text-xs"><strong>Tham chiếu:</strong> ' + escapeHtml(q.sourceReference || detail.sourceReference || 'Chưa có bản gốc trước template') + '. Cần biên tập viên kiểm tra nguyên liệu thực tế và viết lại bước nấu chuẩn xác.</div>' +
+          '</div>';
+      }
+
+      var confirmBoxHtml = '';
+      if (q.requiresIngredientConfirmation) {
+        confirmBoxHtml =
+          '<div class="p-3 mb-3 rounded border" style="background:#FFF1F2;border-color:#FECDD3;color:#9F1239;">' +
+            '<div class="text-xs font-bold mb-1"><i class="fa-solid fa-triangle-exclamation"></i> Bắt buộc xác nhận loài ốc &amp; nguyên liệu từ Database:</div>' +
+            '<div class="text-xs mb-2">Không tự động gán Ốc bươu (ID #166) nếu chưa có xác nhận. Chỉ đánh dấu xác nhận bên dưới sau khi Admin/tác giả đã xác thực đúng loài ốc và chọn nguyên liệu chuẩn từ danh mục.</div>' +
+            '<label class="flex items-center gap-2 text-xs font-bold" style="cursor:pointer;">' +
+              '<input type="checkbox" id="edConfirmMainIngCheckbox" ' + (q.ingredientConfirmed ? 'checked' : '') + '>' +
+              '<span>Tôi xác nhận loài ốc / nguyên liệu chính đã được xác thực và gắn đúng Ingredient ID từ Database</span>' +
+            '</label>' +
+          '</div>';
+      }
+
+      var statusOptions = ['NEEDS_REVIEW', 'IN_REVIEW', 'NEEDS_OWNER_CONFIRMATION', 'READY_FOR_APPROVAL', 'REJECTED'].map(function(st) {
+        var sel = edStatus === st ? 'selected' : '';
+        return '<option value="' + st + '" ' + sel + '>' + st + '</option>';
+      }).join('');
+
+      body.innerHTML =
+        buildIngredientOptionsDatalist() +
+        '<div class="p-3 mb-3 rounded border" style="background:#FFFBEB;border-color:#FDE68A;">' +
+          '<div class="flex items-center gap-2 flex-wrap mb-2">' +
+            '<span class="text-xs font-bold">Trạng thái duyệt công thức:</span> ' +
+            '<span class="badge ' + (recStatus === 'APPROVED' ? 'badge-success' : (recStatus === 'REJECTED' ? 'badge-danger' : 'badge-warning')) + ' text-xs">' + escapeHtml(recStatus) + '</span>' +
+            '<span class="text-xs font-bold ml-2">Trạng thái biên tập:</span> ' + renderEditorialStatusBadge(edStatus) +
+            '<span class="badge badge-secondary text-xs">' + escapeHtml(q.issueType || '-') + '</span>' +
+            renderPriorityBadge(q.priority) +
+            '<span class="text-xs text-secondary ml-auto">Dinh dưỡng bảo toàn: <strong>' + Number((cur.nutrition && cur.nutrition.calories) || 0) + ' kcal</strong> (' + escapeHtml((cur.nutrition && cur.nutrition.nutrition_status) || '-') + ')</span>' +
+          '</div>' +
+          '<div class="text-xs"><strong>Lý do cần biên tập:</strong> ' + escapeHtml(q.editorialReason || detail.editorialReason || '-') + '</div>' +
+          (rejectionReason ? '<div class="text-xs text-danger mt-1"><strong>Lý do từ chối / ẩn hiện tại:</strong> ' + escapeHtml(rejectionReason) + '</div>' : '') +
+          (unlinkedCount > 0 ? '<div class="text-xs text-danger mt-1"><i class="fa-solid fa-link-slash"></i> <strong>Cảnh báo:</strong> Có ' + unlinkedCount + ' nguyên liệu chưa gắn Ingredient ID chuẩn trong Database.</div>' : '') +
+          '<div class="ed-meta-grid">' +
+            '<div class="ed-meta-item"><strong>Phụ trách:</strong> ' + escapeHtml(q.assignedToName || detail.assignedToName || 'Chưa gán') + '</div>' +
+            '<div class="ed-meta-item"><strong>Người duyệt / xử lý:</strong> ' + escapeHtml(q.reviewedByName || detail.reviewedByName || 'Chưa có') + '</div>' +
+            '<div class="ed-meta-item"><strong>Thời gian duyệt:</strong> ' + escapeHtml(formatEditorialTimestamp(q.reviewedAt || detail.reviewedAt)) + '</div>' +
+            '<div class="ed-meta-item"><strong>Cập nhật gần nhất:</strong> ' + escapeHtml(formatEditorialTimestamp(q.updatedAt || detail.updatedAt || cur.updated_at)) + '</div>' +
+            '<div class="ed-meta-item"><strong>Nguồn đối chiếu:</strong> ' + escapeHtml(q.sourceReference || detail.sourceReference || '-') + '</div>' +
+            '<div class="ed-meta-item"><strong>Lịch sử phiên bản:</strong> ' + (detail.revisions ? detail.revisions.length : 0) + ' bản lưu</div>' +
+          '</div>' +
+        '</div>' +
+
+        sourceCompareHtml +
+        confirmBoxHtml +
+
+        '<div class="grid gap-4 mb-4" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));">' +
+          '<div class="p-3 rounded border" style="background:#F8FAFC;">' +
+            '<h4 class="text-sm font-bold mb-2"><i class="fa-solid fa-database text-secondary"></i> Nội dung HIỆN TẠI trong Database</h4>' +
+            '<div class="text-xs mb-2"><strong>Mô tả:</strong> ' + escapeHtml(cur.description || '-') + '</div>' +
+            '<div class="text-xs mb-2"><strong>Nguyên liệu (' + (cur.ingredients || []).length + '):</strong><ul style="margin:4px 0 0 16px;">' + curIngsHtml + '</ul></div>' +
+            '<div class="text-xs"><strong>Các bước nấu (' + (cur.steps || []).length + ' bước):</strong><ol style="margin:4px 0 0 18px;">' + curStepsHtml + '</ol></div>' +
+          '</div>' +
+          '<div class="p-3 rounded border" style="background:#FFFDF9;border-color:#FED7AA;">' +
+            '<div class="flex items-center justify-between mb-2">' +
+              '<h4 class="text-sm font-bold"><i class="fa-solid fa-eye text-primary"></i> Bản XEM TRƯỚC sau biên tập</h4>' +
+              '<button type="button" class="btn btn-ghost btn-sm text-xs" data-ed-action="refresh-preview"><i class="fa-solid fa-arrows-rotate"></i> Làm mới xem trước</button>' +
+            '</div>' +
+            '<div id="edAfterPreviewBox"></div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="p-3 rounded border mb-3">' +
+          '<div class="ed-edit-form-grid">' +
+            '<div>' +
+              '<label class="form-label text-xs font-bold">Mô tả công thức</label>' +
+              '<textarea id="edDraftDesc" class="form-input form-textarea" rows="2">' + escapeHtml(draft.description || '') + '</textarea>' +
+            '</div>' +
+            '<div>' +
+              '<label class="form-label text-xs font-bold">Trạng thái công việc biên tập</label>' +
+              '<select id="edWorkflowStatusSelect" class="form-select">' + statusOptions + '</select>' +
+              '<label class="form-label text-xs font-bold mt-2">Ghi chú biên tập / phê duyệt</label>' +
+              '<input type="text" id="edEditorNote" class="form-input" placeholder="Ghi chú nguồn xác thực..." value="' + escapeHtml(draft.editorNote || '') + '">' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="flex items-center justify-between mb-2">' +
+            '<label class="form-label text-xs font-bold mb-0">Nguyên liệu &amp; Ingredient ID chuẩn từ Database</label>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-ed-action="add-ing"><i class="fa-solid fa-plus"></i> Thêm nguyên liệu</button>' +
+          '</div>' +
+          '<div id="edDraftIngRows" class="mb-3"></div>' +
+
+          '<div class="flex items-center justify-between mb-2">' +
+            '<label class="form-label text-xs font-bold mb-0">Các bước chế biến</label>' +
+            '<button type="button" class="btn btn-outline btn-sm" data-ed-action="add-step"><i class="fa-solid fa-plus"></i> Thêm bước nấu</button>' +
+          '</div>' +
+          '<div id="edDraftStepRows"></div>' +
+        '</div>' +
+
+        renderRevisionHistorySection(detail);
+
+      (draft.ingredients || []).forEach(function(ing) { addEdModalIngRow(ing); });
+      (draft.steps || []).forEach(function(st) { addEdModalStepRow(st); });
+      refreshEdPreviewPane();
+
+      if (footer) {
+        var actionButtonsHtml =
+          '<button type="button" class="btn btn-outline" id="edSaveDraftBtn" onclick="submitEditorialDraft()">' +
+            '<i class="fa-solid fa-floppy-disk"></i> Lưu bản nháp' +
+          '</button>';
+
+        if (recStatus === 'APPROVED') {
+          if (edStatus !== 'COMPLETED') {
+            actionButtonsHtml +=
+              '<button type="button" class="btn btn-warning" id="edHoldPendingBtn" onclick="submitEditorialHoldPending()">' +
+                '<i class="fa-solid fa-eye-slash"></i> Tạm ẩn về chờ duyệt' +
+              '</button>';
+          }
+          actionButtonsHtml +=
+            '<button type="button" class="btn btn-success" id="edApplyApprovedBtn" onclick="submitEditorialApply(\'apply_approved\')">' +
+              '<i class="fa-solid fa-check"></i> Phê duyệt &amp; Cập nhật công thức' +
+            '</button>';
+          if (!isFixedRejected) {
+            actionButtonsHtml +=
+              '<button type="button" class="btn btn-danger" id="edRejectEditorialBtn" onclick="openEditorialRejectDialog()">' +
+                '<i class="fa-solid fa-ban"></i> Từ chối' +
+              '</button>';
+          }
+        } else if (recStatus === 'PENDING') {
+          actionButtonsHtml +=
+            '<button type="button" class="btn btn-primary" id="edResubmitPendingBtn" onclick="submitEditorialApply(\'resubmit_pending\')">' +
+              '<i class="fa-solid fa-paper-plane"></i> Lưu &amp; Chuyển sẵn sàng duyệt' +
+            '</button>';
+          if (canStandardApprove) {
+            actionButtonsHtml +=
+              '<button type="button" class="btn btn-success" id="edStandardApproveBtn" onclick="submitStandardRecipeApprove()">' +
+                '<i class="fa-solid fa-clipboard-check"></i> Duyệt xuất bản' +
+              '</button>';
+          } else {
+            actionButtonsHtml +=
+              '<button type="button" class="btn btn-outline" id="edStandardApproveLockedBtn" disabled title="Chỉ được duyệt xuất bản khi công thức ở trạng thái Sẵn sàng phê duyệt và đã xác nhận đủ nguyên liệu">' +
+                '<i class="fa-solid fa-lock"></i> Chưa đủ điều kiện xuất bản' +
+              '</button>';
+          }
+          if (!isFixedRejected) {
+            actionButtonsHtml +=
+              '<button type="button" class="btn btn-danger" id="edRejectEditorialBtn" onclick="openEditorialRejectDialog()">' +
+                '<i class="fa-solid fa-ban"></i> Từ chối' +
+              '</button>';
+          }
+        } else {
+          actionButtonsHtml +=
+            '<button type="button" class="btn btn-primary" id="edResubmitPendingBtn" onclick="submitEditorialApply(\'resubmit_pending\')">' +
+              '<i class="fa-solid fa-paper-plane"></i> Gửi duyệt lại' +
+            '</button>';
+        }
+
+        footer.innerHTML =
+          '<button type="button" class="btn btn-secondary" onclick="closeEditorialModal()">Đóng</button>' +
+          '<div class="flex items-center gap-2 flex-wrap ed-modal-actions-group">' +
+            actionButtonsHtml +
+          '</div>';
+      }
+    }
+
+    window.submitEditorialDraft = function() {
+      var det = edPageState.detail;
+      if (!det || !det.current) return;
+      var payload = collectEditorialFormPayload();
+      var btn = document.getElementById('edSaveDraftBtn');
+      if (btn) btn.disabled = true;
+
+      CookMateStorage.saveEditorialDraft(det.current.recipe_id, payload).then(function(res) {
+        if (btn) btn.disabled = false;
+        edPageState.detail = res.detail;
+        renderEditorialModalContent(res.detail);
+        loadEditorialQueue(edPageState.page);
+        if (typeof CookMateUI !== 'undefined') {
+          CookMateUI.showToast('Đã lưu bản nháp biên tập an toàn (chưa ghi đè dữ liệu công khai).', 'success');
+        }
+      }).catch(function(err) {
+        if (btn) btn.disabled = false;
+        if (typeof CookMateUI !== 'undefined') {
+          CookMateUI.showToast((err && err.message) || 'Không thể lưu bản nháp.', 'error');
+        }
+      });
+    };
+
+    window.submitEditorialApply = function(mode) {
+      var det = edPageState.detail;
+      if (!det || !det.current) return;
+      var rid = det.current.recipe_id;
+      var payload = collectEditorialFormPayload();
+      var confirmText = mode === 'resubmit_pending'
+        ? ('Xác nhận lưu nội dung đã biên tập của công thức #' + rid + ' và chuyển sang trạng thái Sẵn sàng phê duyệt?')
+        : ('Xác nhận phê duyệt và cập nhật nội dung công thức #' + rid + ' (lưu bản cũ vào lịch sử phiên bản, giữ nguyên dinh dưỡng)?');
+
+      var runApply = function() {
+        CookMateStorage.applyEditorialChange(rid, {
+          mode: mode,
+          note: payload.editorNote,
+          payload: payload
+        }).then(function(res) {
+          edPageState.detail = res.detail;
+          renderEditorialModalContent(res.detail);
+          loadEditorialQueue(edPageState.page);
+          updatePendingBadge();
+          renderRecipeTable();
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast(
+              mode === 'resubmit_pending'
+                ? 'Đã lưu biên tập và chuyển sang trạng thái Sẵn sàng phê duyệt!'
+                : 'Đã phê duyệt và cập nhật nội dung công thức thành công!',
+              'success'
+            );
+          }
+        }).catch(function(err) {
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast((err && err.message) || 'Không thể áp dụng biên tập.', 'error');
+          }
+        });
+      };
+
+      if (typeof CookMateUI !== 'undefined' && typeof CookMateUI.showConfirm === 'function') {
+        CookMateUI.showConfirm(confirmText, runApply);
+      } else {
+        runApply();
+      }
+    };
+
+    window.submitEditorialHoldPending = function() {
+      var det = edPageState.detail;
+      if (!det || !det.current) return;
+      var rid = det.current.recipe_id;
+      var noteVal = (document.getElementById('edEditorNote') || {}).value || '';
+      var msg = 'Tạm ẩn công thức #' + rid + ' về trạng thái Chờ duyệt (giữ nguyên toàn bộ nguyên liệu, bản dịch và dinh dưỡng)?';
+
+      var runHold = function() {
+        CookMateStorage.holdEditorialPending(rid, noteVal.trim()).then(function(res) {
+          edPageState.detail = res.detail;
+          renderEditorialModalContent(res.detail);
+          loadEditorialQueue(edPageState.page);
+          updatePendingBadge();
+          renderRecipeTable();
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast('Đã tạm ẩn công thức #' + rid + ' về trạng thái Chờ duyệt.', 'success');
+          }
+        }).catch(function(err) {
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast((err && err.message) || 'Không thể tạm ẩn công thức.', 'error');
+          }
+        });
+      };
+
+      if (typeof CookMateUI !== 'undefined' && typeof CookMateUI.showConfirm === 'function') {
+        CookMateUI.showConfirm(msg, runHold);
+      } else {
+        runHold();
+      }
+    };
+
+    window.submitStandardRecipeApprove = function() {
+      var det = edPageState.detail;
+      if (!det || !det.current) return;
+      var rid = det.current.recipe_id;
+      var msg = 'Xác nhận duyệt xuất bản công thức #' + rid + ' và đánh dấu hoàn tất biên tập?';
+
+      var runApprove = function() {
+        CookMateStorage.approveRecipe(rid).then(function() {
+          return CookMateStorage.getEditorialDetail(rid);
+        }).then(function(freshDetail) {
+          edPageState.detail = freshDetail;
+          renderEditorialModalContent(freshDetail);
+          loadEditorialQueue(edPageState.page);
+          updatePendingBadge();
+          renderRecipeTable();
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast('Đã duyệt xuất bản công thức #' + rid + ' thành công!', 'success');
+          }
+        }).catch(function(err) {
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast((err && err.message) || 'Không thể duyệt xuất bản công thức.', 'error');
+          }
+        });
+      };
+
+      if (typeof CookMateUI !== 'undefined' && typeof CookMateUI.showConfirm === 'function') {
+        CookMateUI.showConfirm(msg, runApprove);
+      } else {
+        runApprove();
+      }
+    };
+
+    window.openEditorialRejectDialog = function() {
+      var det = edPageState.detail;
+      if (!det || !det.current) return;
+      var rid = det.current.recipe_id;
+      var title = det.current.title || ('#' + rid);
+      if (typeof CookMateUI === 'undefined' || typeof CookMateUI.showModal !== 'function') return;
+
+      var modalRef = CookMateUI.showModal({
+        title: '<i class="fa-solid fa-ban text-danger"></i> Từ chối công thức #' + rid,
+        content:
+          '<p class="text-xs text-secondary mb-3">Công thức <strong>' + escapeHtml(title) + '</strong> sẽ chuyển sang trạng thái <strong>REJECTED</strong> và ẩn khỏi website công khai. Toàn bộ snapshot trước khi từ chối sẽ được lưu vào lịch sử phiên bản.</p>' +
+          '<div class="mb-3">' +
+            '<label class="form-label text-xs font-bold" for="edRejectReasonInput">Lý do từ chối (Bắt buộc) <span class="text-danger">*</span></label>' +
+            '<textarea id="edRejectReasonInput" class="form-input form-textarea" rows="3" placeholder="Ví dụ: Công thức thiếu định lượng chuẩn hoặc hướng dẫn sai kỹ thuật chế biến..."></textarea>' +
+          '</div>' +
+          '<div>' +
+            '<label class="form-label text-xs font-bold" for="edRejectNoteInput">Ghi chú nội bộ (Tùy chọn)</label>' +
+            '<input type="text" id="edRejectNoteInput" class="form-input" placeholder="Ghi chú thêm cho biên tập viên...">' +
+          '</div>',
+        footer:
+          '<button type="button" class="btn btn-secondary" id="edCancelRejectBtn">Hủy</button>' +
+          '<button type="button" class="btn btn-danger" id="edConfirmRejectBtn"><i class="fa-solid fa-ban"></i> Xác nhận từ chối</button>',
+        size: 'small'
+      });
+
+      var modalEl = modalRef.modal;
+      var cancelBtn = modalEl.querySelector('#edCancelRejectBtn');
+      var confirmBtn = modalEl.querySelector('#edConfirmRejectBtn');
+      var reasonEl = modalEl.querySelector('#edRejectReasonInput');
+      var noteEl = modalEl.querySelector('#edRejectNoteInput');
+
+      if (cancelBtn) {
+        cancelBtn.addEventListener('click', function() { modalRef.close(); });
+      }
+      if (confirmBtn) {
+        confirmBtn.addEventListener('click', function() {
+          var reasonVal = reasonEl ? reasonEl.value.trim() : '';
+          var noteVal = noteEl ? noteEl.value.trim() : '';
+          if (!reasonVal) {
+            CookMateUI.showToast('Vui lòng nhập lý do từ chối công thức.', 'warning');
+            if (reasonEl) reasonEl.focus();
+            return;
+          }
+          confirmBtn.disabled = true;
+          confirmBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang xử lý...';
+          CookMateStorage.rejectEditorialItem(rid, reasonVal, noteVal).then(function(res) {
+            modalRef.close();
+            edPageState.detail = res.detail;
+            renderEditorialModalContent(res.detail);
+            loadEditorialQueue(edPageState.page);
+            updatePendingBadge();
+            renderRecipeTable();
+            CookMateUI.showToast('Đã từ chối công thức #' + rid + ' và lưu lịch sử phiên bản.', 'success');
+          }).catch(function(err) {
+            confirmBtn.disabled = false;
+            confirmBtn.innerHTML = '<i class="fa-solid fa-ban"></i> Xác nhận từ chối';
+            CookMateUI.showToast((err && err.message) || 'Không thể từ chối công thức.', 'error');
+          });
+        });
+      }
+    };
+
+    window.confirmRollbackRevision = function(revisionId, side) {
+      var det = edPageState.detail;
+      if (!det || !det.current) return;
+      var rid = det.current.recipe_id;
+      var q = det.queue || {};
+      var recStatus = String(det.current.status || '').toUpperCase();
+      var edStatus = String(q.editorialStatus || '').toUpperCase();
+      var noteVal = (document.getElementById('edEditorNote') || {}).value || '';
+      var sideLabel = side === 'after' ? 'SAU (After)' : 'TRƯỚC (Before)';
+      var extraWarn = ((recStatus === 'APPROVED' || edStatus === 'COMPLETED') && side === 'before')
+        ? ' LƯU Ý KHÓA AN TOÀN: Nếu bản TRƯỚC chưa xác thực, công thức sẽ tự động hạ cấp về PENDING / NEEDS_REVIEW để không lộ nội dung lỗi ra công khai.'
+        : '';
+      var msg = 'Xác nhận khôi phục công thức #' + rid + ' về snapshot ' + sideLabel + ' của phiên bản #' + revisionId + '?' + extraWarn;
+
+      var runRollback = function() {
+        CookMateStorage.rollbackEditorialRevision(rid, revisionId, side, noteVal.trim()).then(function(res) {
+          edPageState.detail = res.detail;
+          renderEditorialModalContent(res.detail);
+          loadEditorialQueue(edPageState.page);
+          updatePendingBadge();
+          renderRecipeTable();
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast('Đã khôi phục công thức #' + rid + ' từ phiên bản #' + revisionId + ' (' + side + ')!', 'success');
+          }
+        }).catch(function(err) {
+          if (typeof CookMateUI !== 'undefined') {
+            CookMateUI.showToast((err && err.message) || 'Không thể khôi phục phiên bản.', 'error');
+          }
+        });
+      };
+
+      if (typeof CookMateUI !== 'undefined' && typeof CookMateUI.showConfirm === 'function') {
+        CookMateUI.showConfirm(msg, runRollback);
+      } else {
+        runRollback();
       }
     };
 

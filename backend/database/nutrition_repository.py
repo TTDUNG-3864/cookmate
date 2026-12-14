@@ -11,6 +11,7 @@ from typing import Any
 from backend.database.connection import cursor as db_cursor_ctx, fetch_all, fetch_one, transaction
 from backend.config import Config
 from backend.security.validators import clean_text
+from backend.services.cache_invalidation import invalidate_recipe_caches
 from backend.services.nutrition_service import (
     NUTRIENT_FIELDS,
     calculate_recipe_nutrition,
@@ -464,34 +465,44 @@ def invalidate_ai_search_cache_for_recipes(recipe_ids: list[int], cur: Any | Non
     id_set = {int(rid) for rid in recipe_ids}
 
     def _run(db_cur: Any) -> int:
-        placeholders = ",".join(["%s"] * len(id_set))
-        db_cur.execute(
-            f"SELECT recipe_id, title FROM recipes WHERE recipe_id IN ({placeholders})",
-            tuple(id_set),
-        )
-        titles = {str(r.get("title") or "").strip().lower() for r in db_cur.fetchall() if r.get("title")}
-        db_cur.execute("SELECT cache_id, query_dish, normalized_json FROM ai_search_cache")
-        to_delete: list[int] = []
-        for row in db_cur.fetchall():
-            cid = int(row["cache_id"])
-            raw = str(row.get("normalized_json") or "")
-            q_dish = str(row.get("query_dish") or "").strip().lower()
-            matched = any(re.search(rf'"id"\s*:\s*{rid}\b', raw) for rid in id_set)
-            if not matched and titles:
-                raw_low = raw.lower()
-                matched = any(title in raw_low or title in q_dish for title in titles)
-            if matched:
-                to_delete.append(cid)
-        if not to_delete:
+        try:
+            placeholders = ",".join(["%s"] * len(id_set))
+            db_cur.execute(
+                f"SELECT recipe_id, title FROM recipes WHERE recipe_id IN ({placeholders})",
+                tuple(id_set),
+            )
+            titles = {str(r.get("title") or "").strip().lower() for r in db_cur.fetchall() if r.get("title")}
+            db_cur.execute("SELECT cache_id, query_dish, normalized_json FROM ai_search_cache")
+            to_delete: list[int] = []
+            for row in db_cur.fetchall():
+                cid = int(row["cache_id"])
+                raw = str(row.get("normalized_json") or "")
+                q_dish = str(row.get("query_dish") or "").strip().lower()
+                matched = any(re.search(rf'"id"\s*:\s*{rid}\b', raw) for rid in id_set)
+                if not matched and titles:
+                    raw_low = raw.lower()
+                    matched = any(title in raw_low or title in q_dish for title in titles)
+                if matched:
+                    to_delete.append(cid)
+            if not to_delete:
+                return 0
+            del_placeholders = ",".join(["%s"] * len(to_delete))
+            db_cur.execute(f"DELETE FROM ai_search_cache WHERE cache_id IN ({del_placeholders})", tuple(to_delete))
+            return int(db_cur.rowcount or 0)
+        except Exception:
             return 0
-        del_placeholders = ",".join(["%s"] * len(to_delete))
-        db_cur.execute(f"DELETE FROM ai_search_cache WHERE cache_id IN ({del_placeholders})", tuple(to_delete))
-        return int(db_cur.rowcount or 0)
 
     if cur is not None:
-        return _run(cur)
-    with transaction() as (_, own_cur):
-        return _run(own_cur)
+        deleted = _run(cur)
+    else:
+        with transaction() as (_, own_cur):
+            deleted = _run(own_cur)
+
+    try:
+        invalidate_recipe_caches(None)
+    except Exception:
+        pass
+    return deleted
 
 
 def recalculate_recipe_nutrition(recipe_id: int, cur: Any | None = None) -> dict[str, Any] | None:
@@ -756,6 +767,11 @@ def admin_save_ingredient(
 
         recalc_ids = recalculate_recipes_for_ingredient(saved_id, cur=cur)
 
+    try:
+        invalidate_recipe_caches(None)
+    except Exception:
+        pass
+
     ingredient = get_ingredient_by_id(saved_id)
     return {
         "ingredient": ingredient,
@@ -836,6 +852,11 @@ def admin_verify_ingredient(
         )
         recalc_ids = recalculate_recipes_for_ingredient(int(ingredient_id), cur=cur)
 
+    try:
+        invalidate_recipe_caches(None)
+    except Exception:
+        pass
+
     return {
         "ingredient": get_ingredient_by_id(int(ingredient_id)),
         "recalculatedRecipesCount": len(recalc_ids),
@@ -860,6 +881,11 @@ def admin_reject_ingredient(
             (clean_reason, int(admin_id), int(ingredient_id)),
         )
         recalc_ids = recalculate_recipes_for_ingredient(int(ingredient_id), cur=cur)
+
+    try:
+        invalidate_recipe_caches(None)
+    except Exception:
+        pass
 
     return {
         "ingredient": get_ingredient_by_id(int(ingredient_id)),

@@ -5,7 +5,7 @@ from __future__ import annotations
 from threading import Lock
 from typing import Any
 
-from backend.config import Config
+import backend.config as _cfg_mod
 
 _pool: Any = None
 _pool_lock = Lock()
@@ -20,15 +20,16 @@ def get_pool():
                     from mysql.connector.pooling import MySQLConnectionPool
                 except ImportError as exc:
                     raise RuntimeError("mysql-connector-python is required; install requirements.txt") from exc
+                cfg = _cfg_mod.Config
                 _pool = MySQLConnectionPool(
-                    pool_name="cookmate_pool",
-                    pool_size=max(1, min(Config.MYSQL_POOL_SIZE, 32)),
+                    pool_name=f"cookmate_{cfg.MYSQL_DATABASE}"[:64],
+                    pool_size=max(1, min(cfg.MYSQL_POOL_SIZE, 32)),
                     pool_reset_session=True,
-                    host=Config.MYSQL_HOST,
-                    port=Config.MYSQL_PORT,
-                    user=Config.MYSQL_USER,
-                    password=Config.MYSQL_PASSWORD,
-                    database=Config.MYSQL_DATABASE,
+                    host=cfg.MYSQL_HOST,
+                    port=cfg.MYSQL_PORT,
+                    user=cfg.MYSQL_USER,
+                    password=cfg.MYSQL_PASSWORD,
+                    database=cfg.MYSQL_DATABASE,
                     charset="utf8mb4",
                     collation="utf8mb4_unicode_ci",
                     use_unicode=True,
@@ -39,7 +40,16 @@ def get_pool():
 
 
 def get_connection():
-    return get_pool().get_connection()
+    try:
+        conn = get_pool().get_connection()
+        conn.ping(reconnect=True, attempts=1, delay=0)
+        return conn
+    except Exception:
+        # Tự phục hồi pool khi MariaDB khởi động lại hoặc ngắt socket nhàn rỗi
+        reset_pool_for_tests()
+        conn = get_pool().get_connection()
+        conn.ping(reconnect=True, attempts=1, delay=0)
+        return conn
 
 
 def reset_pool_for_tests() -> None:

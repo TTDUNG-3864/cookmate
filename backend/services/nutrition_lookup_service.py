@@ -29,7 +29,7 @@ from backend.gemini_manager import (
     generate_grounded_response,
 )
 from backend.security.validators import clean_text
-from backend.services.ai_search_service import _grounded_sources
+from backend.services.cache_invalidation import invalidate_recipe_caches
 from backend.services.nutrition_service import (
     NUTRIENT_FIELDS,
     infer_base_unit,
@@ -58,6 +58,30 @@ class _InvalidJsonResponseError(ValueError):
 
 class _NoReliableSourceError(ValueError):
     pass
+
+
+def _grounded_sources(response: Any) -> list[dict[str, Any]]:
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates:
+        return []
+    metadata = getattr(candidates[0], "grounding_metadata", None) or getattr(candidates[0], "groundingMetadata", None)
+    chunks = getattr(metadata, "grounding_chunks", None) or getattr(metadata, "groundingChunks", None) or []
+    sources: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for chunk in chunks:
+        web = (
+            getattr(chunk, "web", None)
+            or getattr(chunk, "retrieved_context", None)
+            or getattr(chunk, "retrievedContext", None)
+        )
+        if not web:
+            continue
+        url = str(getattr(web, "uri", None) or getattr(web, "url", None) or "")
+        title = str(getattr(web, "title", None) or url)
+        if url.startswith(("https://", "http://")) and url not in seen:
+            seen.add(url)
+            sources.append({"name": title[:255], "url": url, "relevance": 0.7})
+    return sources
 
 
 def _cfg_int(key: str, default: int) -> int:
@@ -315,11 +339,17 @@ def _default_provider_call(name: str, base_unit_hint: str | None = None) -> dict
     )
 
     try:
-        generated = generate_grounded_response(
-            prompt,
-            system_instruction=sys_inst,
-            timeout_seconds=float(timeout_s),
-        )
+        try:
+            generated = generate_grounded_response(
+                prompt,
+                system_instruction=sys_inst,
+                timeout_seconds=float(timeout_s),
+            )
+        except TypeError:
+            generated = generate_grounded_response(
+                prompt,
+                system_instruction=sys_inst,
+            )
         raw_response = generated.get("_raw_response")
         sources = _grounded_sources(raw_response) if raw_response is not None else []
         raw_text = str(generated.get("response") or getattr(raw_response, "text", "") or "")
@@ -334,7 +364,7 @@ def _default_provider_call(name: str, base_unit_hint: str | None = None) -> dict
         parsed["sources"] = sources
         parsed["provider"] = "gemini_grounded"
         return parsed
-    except GeminiConfigurationError:
+    except (GeminiConfigurationError, RuntimeError):
         usda_fallback = _usda_fdc_lookup(name, unit_hint, timeout_seconds=min(8.0, float(timeout_s)))
         if usda_fallback:
             return usda_fallback
@@ -857,6 +887,10 @@ def retry_ingredient_lookup(ingredient_id: int) -> dict[str, Any] | None:
         target_ingredient_id=int(ingredient_id),
     )
     recalc_ids = nutrition_repo.recalculate_recipes_for_ingredient(int(ingredient_id))
+    try:
+        invalidate_recipe_caches(None)
+    except Exception:
+        pass
     refreshed = nutrition_repo.get_ingredient_by_id(int(ingredient_id)) or result.get("ingredient")
     return {
         **result,

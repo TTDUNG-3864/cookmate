@@ -62,6 +62,15 @@
     gap: var(--space-4);
   }
 
+  .related-section .related-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+
+  .related-error-state {
+    padding: var(--space-6) var(--space-4);
+  }
+
   /* Larger touch targets for buttons */
   .btn {
     min-height: 44px;
@@ -750,7 +759,11 @@
   }
 }
 
-/* header-search hidden */
+@media (min-width: 768px) {
+  .header-search {
+    display: flex;
+  }
+}
 
 @media (min-width: 1024px) {
 
@@ -861,6 +874,19 @@
   /* Section titles */
   .section-header__title {
     font-size: var(--text-2xl);
+  }
+}
+
+/* Related Recipes responsive layout: 2 cols on 640px-1199px, 4 cols on >=1200px */
+@media (min-width: 640px) and (max-width: 1199px) {
+  .related-section .related-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1200px) {
+  .related-section .related-grid {
+    grid-template-columns: repeat(4, 1fr);
   }
 }
 

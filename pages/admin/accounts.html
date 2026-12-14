@@ -89,6 +89,10 @@
             <i class="fa-solid fa-carrot"></i>
             <span>Quản lý Nguyên liệu</span>
           </a>
+          <a href="translations.html" class="admin-sidebar__link" data-tooltip="Quản lý bản dịch" title="Quản lý bản dịch">
+            <i class="fa-solid fa-language"></i>
+            <span>Quản lý bản dịch</span>
+          </a>
         </div>
 
         <div class="admin-sidebar__section">
@@ -105,7 +109,7 @@
 
         <div class="admin-sidebar__section">
           <div class="admin-sidebar__section-title">Tài khoản & Phiên</div>
-          <button type="button" class="admin-sidebar__link text-danger w-full text-left" onclick="handleLogout()" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
+          <button type="button" class="admin-sidebar__link text-danger w-full text-left" data-action="logout" data-tooltip="Đăng xuất" title="Đăng xuất" style="background:none; border:none; cursor:pointer;">
             <i class="fa-solid fa-right-from-bracket"></i>
             <span>Đăng xuất</span>
           </button>
@@ -128,7 +132,7 @@
     <!-- Main Content -->
     <main class="admin-main">
       <header class="admin-header">
-        <h1 class="admin-header__title">Quản lý Tài khoản Người dùng (NGUOIDUNG)</h1>
+        <h1 class="admin-header__title">Quản lý Tài khoản Người dùng</h1>
       </header>
 
       <div class="admin-content">
@@ -138,14 +142,14 @@
             <div class="flex items-center gap-3 flex-1 max-w-md">
               <div class="search-input-wrapper w-full">
                 <i class="fa-solid fa-magnifying-glass search-icon"></i>
-                <input type="text" id="userSearchInput" class="search-input" placeholder="Tìm theo tên hoặc email..." oninput="renderUsersTable()">
+                <input type="text" id="userSearchInput" class="search-input" placeholder="Tìm theo tên hoặc email...">
               </div>
             </div>
             <div class="flex items-center gap-2">
-              <select id="roleFilter" class="form-select form-select-sm" onchange="renderUsersTable()">
+              <select id="roleFilter" class="form-select form-select-sm">
                 <option value="all">Tất cả vai trò</option>
-                <option value="admin">Quản trị viên (Admin)</option>
-                <option value="member">Thành viên (Member)</option>
+                <option value="admin">Quản trị viên</option>
+                <option value="member">Thành viên</option>
               </select>
               <span class="text-xs text-secondary ml-2">Tổng: <strong id="totalUsersCount">0</strong></span>
             </div>
@@ -195,6 +199,23 @@
     document.addEventListener('DOMContentLoaded', function() {
       if (!checkAdminAuth()) return;
       setupSidebar();
+      var userSearch = document.getElementById('userSearchInput');
+      if (userSearch) userSearch.addEventListener('input', renderUsersTable);
+      var roleFilter = document.getElementById('roleFilter');
+      if (roleFilter) roleFilter.addEventListener('change', renderUsersTable);
+      var usersTbody = document.getElementById('usersTableBody');
+      if (usersTbody && !usersTbody.dataset.bound) {
+        usersTbody.dataset.bound = '1';
+        usersTbody.addEventListener('click', function(ev) {
+          var btn = ev.target && ev.target.closest ? ev.target.closest('[data-toggle-user-id]') : null;
+          if (!btn) return;
+          toggleUserStatus(
+            Number(btn.getAttribute('data-toggle-user-id')),
+            btn.getAttribute('data-toggle-user-name') || '',
+            btn.getAttribute('data-toggle-user-status') || 'active'
+          );
+        });
+      }
       renderUsersTable();
       updatePendingBadge();
     });
@@ -293,7 +314,9 @@
             <td>
               <button type="button" class="btn btn-ghost btn-sm ${isActive ? 'text-warning' : 'text-success'}" 
                       title="${isActive ? 'Tạm khóa tài khoản' : 'Kích hoạt lại tài khoản'}"
-                      onclick="toggleUserStatus(${u.id}, '${escapeHtml(u.name).replace(/'/g, "\\'")}', '${status}')">
+                      data-toggle-user-id="${u.id}"
+                      data-toggle-user-name="${escapeHtml(u.name)}"
+                      data-toggle-user-status="${status}">
                 <i class="fa-solid ${isActive ? 'fa-user-slash' : 'fa-user-check'}"></i>
                 <span>${isActive ? 'Khóa' : 'Mở khóa'}</span>
               </button>

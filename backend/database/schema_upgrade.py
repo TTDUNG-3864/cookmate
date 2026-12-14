@@ -92,6 +92,147 @@ CREATE TABLE IF NOT EXISTS otp_rate_limits (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """
 
+_RECIPE_RATINGS_DDL = """
+CREATE TABLE IF NOT EXISTS recipe_ratings (
+  rating_id INT NOT NULL AUTO_INCREMENT,
+  recipe_id INT NOT NULL,
+  user_id INT NOT NULL,
+  rating TINYINT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (rating_id),
+  UNIQUE KEY uq_recipe_ratings_recipe_user (recipe_id, user_id),
+  KEY ix_recipe_ratings_recipe (recipe_id),
+  KEY ix_recipe_ratings_user (user_id),
+  CONSTRAINT fk_recipe_ratings_recipe FOREIGN KEY (recipe_id) REFERENCES recipes (recipe_id) ON DELETE CASCADE,
+  CONSTRAINT fk_recipe_ratings_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
+  CONSTRAINT chk_recipe_ratings_range CHECK (rating BETWEEN 1 AND 5)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
+RECIPE_TRANSLATIONS_DDL = """
+CREATE TABLE IF NOT EXISTS recipe_translations (
+  id INT NOT NULL AUTO_INCREMENT,
+  recipe_id INT NOT NULL,
+  language_code VARCHAR(16) NOT NULL DEFAULT 'en',
+  translated_name VARCHAR(255) NOT NULL DEFAULT '',
+  normalized_name VARCHAR(255) NOT NULL DEFAULT '',
+  is_primary TINYINT(1) NOT NULL DEFAULT 1,
+  translation_source VARCHAR(64) NOT NULL DEFAULT 'manual',
+  verification_status ENUM('Pending', 'Approved', 'Rejected', 'Inactive') NOT NULL DEFAULT 'Pending',
+  rejection_reason VARCHAR(500) NULL DEFAULT NULL,
+  error_message VARCHAR(500) NULL DEFAULT NULL,
+  source_text_hash CHAR(64) NULL DEFAULT NULL,
+  reviewed_by INT NULL DEFAULT NULL,
+  reviewed_at DATETIME NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_recipe_trans_dedup (recipe_id, language_code, normalized_name(191)),
+  KEY ix_recipe_trans_search (language_code, verification_status, normalized_name(191)),
+  KEY ix_recipe_trans_recipe_status (recipe_id, verification_status),
+  KEY ix_recipe_trans_status_created (verification_status, created_at),
+  KEY ix_recipe_trans_reviewed (reviewed_at),
+  CONSTRAINT fk_recipe_translations_recipe
+    FOREIGN KEY (recipe_id) REFERENCES recipes (recipe_id) ON DELETE CASCADE,
+  CONSTRAINT fk_recipe_translations_reviewer
+    FOREIGN KEY (reviewed_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
+RECIPE_EDITORIAL_QUEUE_DDL = """
+CREATE TABLE IF NOT EXISTS recipe_editorial_queue (
+  queue_id INT NOT NULL AUTO_INCREMENT,
+  recipe_id INT NOT NULL,
+  issue_type ENUM('VALID', 'CONFIRMED TEMPLATE', 'INCOMPLETE', 'INVALID', 'NEEDS EDITOR', 'INSUFFICIENT EVIDENCE')
+    NOT NULL DEFAULT 'CONFIRMED TEMPLATE',
+  queue_group VARCHAR(64) NOT NULL DEFAULT 'TEMPLATE_BOILERPLATE_75',
+  priority ENUM('CRITICAL', 'HIGH', 'MEDIUM', 'LOW') NOT NULL DEFAULT 'MEDIUM',
+  editorial_status ENUM(
+    'NEEDS_REVIEW',
+    'IN_REVIEW',
+    'NEEDS_OWNER_CONFIRMATION',
+    'READY_FOR_APPROVAL',
+    'COMPLETED',
+    'REJECTED'
+  ) NOT NULL DEFAULT 'NEEDS_REVIEW',
+  assigned_to INT NULL DEFAULT NULL,
+  editorial_reason TEXT NOT NULL,
+  source_reference VARCHAR(500) NOT NULL DEFAULT '',
+  verified_source_json LONGTEXT NULL DEFAULT NULL,
+  draft_payload_json LONGTEXT NULL DEFAULT NULL,
+  requires_ingredient_confirmation TINYINT(1) NOT NULL DEFAULT 0,
+  ingredient_confirmed TINYINT(1) NOT NULL DEFAULT 0,
+  reviewed_by INT NULL DEFAULT NULL,
+  reviewed_at DATETIME NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (queue_id),
+  UNIQUE KEY uq_editorial_queue_recipe (recipe_id),
+  KEY ix_editorial_status_priority (editorial_status, priority),
+  KEY ix_editorial_group (queue_group),
+  CONSTRAINT fk_editorial_queue_recipe
+    FOREIGN KEY (recipe_id) REFERENCES recipes (recipe_id) ON DELETE CASCADE,
+  CONSTRAINT fk_editorial_queue_assignee
+    FOREIGN KEY (assigned_to) REFERENCES users (user_id) ON DELETE SET NULL,
+  CONSTRAINT fk_editorial_queue_reviewer
+    FOREIGN KEY (reviewed_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
+RECIPE_EDITORIAL_REVISIONS_DDL = """
+CREATE TABLE IF NOT EXISTS recipe_editorial_revisions (
+  revision_id INT NOT NULL AUTO_INCREMENT,
+  recipe_id INT NOT NULL,
+  queue_id INT NULL DEFAULT NULL,
+  action_type VARCHAR(64) NOT NULL DEFAULT 'EDITORIAL_APPLY',
+  before_snapshot_json LONGTEXT NOT NULL,
+  after_snapshot_json LONGTEXT NOT NULL,
+  source_reference VARCHAR(500) NOT NULL DEFAULT '',
+  editor_note TEXT NULL DEFAULT NULL,
+  acted_by INT NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (revision_id),
+  KEY ix_editorial_rev_recipe (recipe_id, created_at),
+  CONSTRAINT fk_editorial_rev_recipe
+    FOREIGN KEY (recipe_id) REFERENCES recipes (recipe_id) ON DELETE CASCADE,
+  CONSTRAINT fk_editorial_rev_queue
+    FOREIGN KEY (queue_id) REFERENCES recipe_editorial_queue (queue_id) ON DELETE SET NULL,
+  CONSTRAINT fk_editorial_rev_actor
+    FOREIGN KEY (acted_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
+INGREDIENT_TRANSLATIONS_DDL = """
+CREATE TABLE IF NOT EXISTS ingredient_translations (
+  id INT NOT NULL AUTO_INCREMENT,
+  ingredient_id INT NOT NULL,
+  language_code VARCHAR(16) NOT NULL DEFAULT 'en',
+  translated_name VARCHAR(255) NOT NULL DEFAULT '',
+  normalized_name VARCHAR(255) NOT NULL DEFAULT '',
+  is_primary TINYINT(1) NOT NULL DEFAULT 1,
+  translation_source VARCHAR(64) NOT NULL DEFAULT 'manual',
+  verification_status ENUM('Pending', 'Approved', 'Rejected', 'Inactive') NOT NULL DEFAULT 'Pending',
+  rejection_reason VARCHAR(500) NULL DEFAULT NULL,
+  error_message VARCHAR(500) NULL DEFAULT NULL,
+  source_text_hash CHAR(64) NULL DEFAULT NULL,
+  reviewed_by INT NULL DEFAULT NULL,
+  reviewed_at DATETIME NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_ingredient_trans_dedup (ingredient_id, language_code, normalized_name(191)),
+  KEY ix_ingredient_trans_search (language_code, verification_status, normalized_name(191)),
+  KEY ix_ingredient_trans_ing_status (ingredient_id, verification_status),
+  KEY ix_ingredient_trans_status_created (verification_status, created_at),
+  KEY ix_ingredient_trans_reviewed (reviewed_at),
+  CONSTRAINT fk_ingredient_translations_ingredient
+    FOREIGN KEY (ingredient_id) REFERENCES ingredients (ingredient_id) ON DELETE CASCADE,
+  CONSTRAINT fk_ingredient_translations_reviewer
+    FOREIGN KEY (reviewed_by) REFERENCES users (user_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
 _NUTRITION_LOOKUP_LOG_DDL = """
 CREATE TABLE IF NOT EXISTS nutrition_lookup_log (
   log_id BIGINT NOT NULL AUTO_INCREMENT,
@@ -133,6 +274,30 @@ CREATE TABLE IF NOT EXISTS user_notifications (
   CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE,
   CONSTRAINT fk_notifications_recipe FOREIGN KEY (recipe_id) REFERENCES recipes (recipe_id) ON DELETE CASCADE,
   CONSTRAINT fk_notifications_ingredient FOREIGN KEY (ingredient_id) REFERENCES ingredients (ingredient_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+"""
+
+COMMENT_MODERATION_LOGS_DDL = """
+CREATE TABLE IF NOT EXISTS comment_moderation_logs (
+  log_id BIGINT NOT NULL AUTO_INCREMENT,
+  comment_id INT NULL DEFAULT NULL,
+  comment_ref_id INT NOT NULL,
+  recipe_id INT NULL DEFAULT NULL,
+  actor_user_id INT NULL DEFAULT NULL,
+  actor_role VARCHAR(32) NOT NULL DEFAULT 'system',
+  action_type VARCHAR(48) NOT NULL,
+  before_status VARCHAR(32) NULL DEFAULT NULL,
+  after_status VARCHAR(32) NOT NULL,
+  reason VARCHAR(500) NOT NULL DEFAULT '',
+  metadata_json LONGTEXT NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (log_id),
+  KEY ix_cml_comment_ref (comment_ref_id, created_at),
+  KEY ix_cml_comment_created (comment_id, created_at),
+  KEY ix_cml_actor (actor_user_id, created_at),
+  KEY ix_cml_action (action_type, created_at),
+  CONSTRAINT fk_cml_comment FOREIGN KEY (comment_id) REFERENCES comments (comment_id) ON DELETE SET NULL,
+  CONSTRAINT fk_cml_actor FOREIGN KEY (actor_user_id) REFERENCES users (user_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
 """
 
@@ -180,6 +345,196 @@ def _existing_constraints(table_name: str) -> set[str]:
     return {str(row.get("name") or "").lower() for row in rows}
 
 
+def ensure_translation_tables(cur: Any | None = None) -> list[str]:
+    """Idempotently create/upgrade recipe_translations and ingredient_translations."""
+    added: list[str] = []
+    has_recipe_trans = _table_exists("recipe_translations")
+    has_ing_trans = _table_exists("ingredient_translations")
+
+    def _apply(db_cur: Any) -> None:
+        db_cur.execute(RECIPE_TRANSLATIONS_DDL)
+        if not has_recipe_trans:
+            added.append("recipe_translations")
+        else:
+            cols = _existing_columns("recipe_translations")
+            idxs = _existing_indexes("recipe_translations")
+            if "is_primary" not in cols:
+                db_cur.execute("ALTER TABLE recipe_translations ADD COLUMN is_primary TINYINT(1) NOT NULL DEFAULT 1 AFTER normalized_name")
+                added.append("recipe_translations.is_primary")
+            if "rejection_reason" not in cols:
+                db_cur.execute("ALTER TABLE recipe_translations ADD COLUMN rejection_reason VARCHAR(500) NULL DEFAULT NULL AFTER verification_status")
+                added.append("recipe_translations.rejection_reason")
+            if "error_message" not in cols:
+                db_cur.execute("ALTER TABLE recipe_translations ADD COLUMN error_message VARCHAR(500) NULL DEFAULT NULL AFTER rejection_reason")
+                added.append("recipe_translations.error_message")
+            if "source_text_hash" not in cols:
+                db_cur.execute("ALTER TABLE recipe_translations ADD COLUMN source_text_hash CHAR(64) NULL DEFAULT NULL AFTER error_message")
+                added.append("recipe_translations.source_text_hash")
+            if "uq_recipe_trans_dedup" not in idxs:
+                db_cur.execute("ALTER TABLE recipe_translations ADD UNIQUE KEY uq_recipe_trans_dedup (recipe_id, language_code, normalized_name(191))")
+                added.append("recipe_translations.uq_recipe_trans_dedup")
+            if "ix_recipe_trans_search" not in idxs:
+                db_cur.execute("ALTER TABLE recipe_translations ADD KEY ix_recipe_trans_search (language_code, verification_status, normalized_name(191))")
+                added.append("recipe_translations.ix_recipe_trans_search")
+            if "ix_recipe_trans_recipe_status" not in idxs:
+                db_cur.execute("ALTER TABLE recipe_translations ADD KEY ix_recipe_trans_recipe_status (recipe_id, verification_status)")
+                added.append("recipe_translations.ix_recipe_trans_recipe_status")
+            if "ix_recipe_trans_status_created" not in idxs:
+                db_cur.execute("ALTER TABLE recipe_translations ADD KEY ix_recipe_trans_status_created (verification_status, created_at)")
+                added.append("recipe_translations.ix_recipe_trans_status_created")
+            if "ix_recipe_trans_reviewed" not in idxs:
+                db_cur.execute("ALTER TABLE recipe_translations ADD KEY ix_recipe_trans_reviewed (reviewed_at)")
+                added.append("recipe_translations.ix_recipe_trans_reviewed")
+
+        db_cur.execute(INGREDIENT_TRANSLATIONS_DDL)
+        if not has_ing_trans:
+            added.append("ingredient_translations")
+        else:
+            cols = _existing_columns("ingredient_translations")
+            idxs = _existing_indexes("ingredient_translations")
+            if "is_primary" not in cols:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD COLUMN is_primary TINYINT(1) NOT NULL DEFAULT 1 AFTER normalized_name")
+                added.append("ingredient_translations.is_primary")
+            if "rejection_reason" not in cols:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD COLUMN rejection_reason VARCHAR(500) NULL DEFAULT NULL AFTER verification_status")
+                added.append("ingredient_translations.rejection_reason")
+            if "error_message" not in cols:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD COLUMN error_message VARCHAR(500) NULL DEFAULT NULL AFTER rejection_reason")
+                added.append("ingredient_translations.error_message")
+            if "source_text_hash" not in cols:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD COLUMN source_text_hash CHAR(64) NULL DEFAULT NULL AFTER error_message")
+                added.append("ingredient_translations.source_text_hash")
+            if "uq_ingredient_trans_dedup" not in idxs:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD UNIQUE KEY uq_ingredient_trans_dedup (ingredient_id, language_code, normalized_name(191))")
+                added.append("ingredient_translations.uq_ingredient_trans_dedup")
+            if "ix_ingredient_trans_search" not in idxs:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD KEY ix_ingredient_trans_search (language_code, verification_status, normalized_name(191))")
+                added.append("ingredient_translations.ix_ingredient_trans_search")
+            if "ix_ingredient_trans_ing_status" not in idxs:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD KEY ix_ingredient_trans_ing_status (ingredient_id, verification_status)")
+                added.append("ingredient_translations.ix_ingredient_trans_ing_status")
+            if "ix_ingredient_trans_status_created" not in idxs:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD KEY ix_ingredient_trans_status_created (verification_status, created_at)")
+                added.append("ingredient_translations.ix_ingredient_trans_status_created")
+            if "ix_ingredient_trans_reviewed" not in idxs:
+                db_cur.execute("ALTER TABLE ingredient_translations ADD KEY ix_ingredient_trans_reviewed (reviewed_at)")
+                added.append("ingredient_translations.ix_ingredient_trans_reviewed")
+
+    if cur is not None:
+        _apply(cur)
+    else:
+        with transaction() as (_, own_cur):
+            _apply(own_cur)
+    return added
+
+
+_COMMENT_MODERATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("status", "VARCHAR(32) NOT NULL DEFAULT 'PENDING_REVIEW' AFTER `comment`"),
+    ("normalized_comment", "TEXT NULL DEFAULT NULL AFTER `status`"),
+    ("content_hash", "CHAR(64) NULL DEFAULT NULL AFTER `normalized_comment`"),
+    ("ai_decision", "VARCHAR(32) NULL DEFAULT NULL AFTER `content_hash`"),
+    ("moderation_source", "VARCHAR(32) NOT NULL DEFAULT 'hybrid' AFTER `ai_decision`"),
+    ("moderation_categories_json", "LONGTEXT NULL DEFAULT NULL AFTER `moderation_source`"),
+    ("moderation_severity", "VARCHAR(16) NOT NULL DEFAULT 'none' AFTER `moderation_categories_json`"),
+    ("moderation_confidence", "DECIMAL(4,3) NULL DEFAULT NULL AFTER `moderation_severity`"),
+    ("moderation_reason_codes_json", "LONGTEXT NULL DEFAULT NULL AFTER `moderation_confidence`"),
+    ("moderation_reason_summary", "VARCHAR(500) NULL DEFAULT NULL AFTER `moderation_reason_codes_json`"),
+    ("moderation_result_json", "LONGTEXT NULL DEFAULT NULL AFTER `moderation_reason_summary`"),
+    ("policy_version", "VARCHAR(32) NOT NULL DEFAULT 'MOD-v1.0' AFTER `moderation_result_json`"),
+    ("requires_human_review", "TINYINT(1) NOT NULL DEFAULT 1 AFTER `policy_version`"),
+    ("is_edited", "TINYINT(1) NOT NULL DEFAULT 0 AFTER `requires_human_review`"),
+    ("edited_at", "DATETIME NULL DEFAULT NULL AFTER `is_edited`"),
+    ("approved_at", "DATETIME NULL DEFAULT NULL AFTER `edited_at`"),
+    ("reviewed_by", "INT NULL DEFAULT NULL AFTER `approved_at`"),
+    ("reviewed_at", "DATETIME NULL DEFAULT NULL AFTER `reviewed_by`"),
+    ("moderation_note", "VARCHAR(500) NULL DEFAULT NULL AFTER `reviewed_at`"),
+    ("updated_at", "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER `created_at`"),
+)
+
+_COMMENT_MODERATION_INDEXES: tuple[tuple[str, str], ...] = (
+    ("ix_comments_status_created", "(`status`, `created_at`)"),
+    ("ix_comments_recipe_status_created", "(`recipe_id`, `status`, `created_at`)"),
+    ("ix_comments_user_created", "(`user_id`, `created_at`)"),
+    ("ix_comments_severity_status", "(`moderation_severity`, `status`)"),
+)
+
+
+def ensure_comment_moderation_schema(cur: Any | None = None) -> list[str]:
+    """Idempotently add comment moderation columns/indexes, backfill legacy rows once, and create audit log table."""
+    added: list[str] = []
+    comment_cols = _existing_columns("comments")
+    comment_indexes = _existing_indexes("comments")
+    comment_constraints = _existing_constraints("comments")
+    has_logs_table = _table_exists("comment_moderation_logs")
+    had_status_column = "status" in comment_cols
+
+    def _apply(db_cur: Any) -> None:
+        for col_name, col_def in _COMMENT_MODERATION_COLUMNS:
+            if col_name not in comment_cols:
+                db_cur.execute(f"ALTER TABLE comments ADD COLUMN `{col_name}` {col_def}")
+                added.append(f"comments.{col_name}")
+
+        for idx_name, idx_cols in _COMMENT_MODERATION_INDEXES:
+            if idx_name not in comment_indexes:
+                db_cur.execute(f"ALTER TABLE comments ADD KEY `{idx_name}` {idx_cols}")
+                added.append(f"comments.{idx_name}")
+
+        if "fk_comments_reviewed_by" not in comment_constraints:
+            db_cur.execute(
+                "ALTER TABLE comments ADD CONSTRAINT `fk_comments_reviewed_by` "
+                "FOREIGN KEY (`reviewed_by`) REFERENCES `users` (`user_id`) ON DELETE SET NULL"
+            )
+            added.append("comments.fk_comments_reviewed_by")
+
+        if not had_status_column:
+            db_cur.execute(
+                "UPDATE comments SET "
+                "status = 'APPROVED', "
+                "approved_at = COALESCE(approved_at, created_at, UTC_TIMESTAMP()), "
+                "moderation_source = 'legacy', "
+                "ai_decision = 'ALLOW_TO_REVIEW', "
+                "moderation_severity = 'none', "
+                "requires_human_review = 0, "
+                "content_hash = COALESCE(content_hash, SHA2(LOWER(TRIM(comment)), 256)) "
+                "WHERE moderation_result_json IS NULL"
+            )
+            if db_cur.rowcount:
+                added.append(f"backfill.comments_legacy({db_cur.rowcount})")
+
+        db_cur.execute(COMMENT_MODERATION_LOGS_DDL)
+        if not has_logs_table:
+            added.append("comment_moderation_logs")
+
+    if cur is not None:
+        _apply(cur)
+    else:
+        with transaction() as (_, own_cur):
+            _apply(own_cur)
+    return added
+
+
+def ensure_editorial_tables(cur: Any | None = None) -> list[str]:
+    """Idempotently create recipe_editorial_queue and recipe_editorial_revisions."""
+    added: list[str] = []
+    has_queue = _table_exists("recipe_editorial_queue")
+    has_rev = _table_exists("recipe_editorial_revisions")
+
+    def _apply(db_cur: Any) -> None:
+        db_cur.execute(RECIPE_EDITORIAL_QUEUE_DDL)
+        if not has_queue:
+            added.append("recipe_editorial_queue")
+        db_cur.execute(RECIPE_EDITORIAL_REVISIONS_DDL)
+        if not has_rev:
+            added.append("recipe_editorial_revisions")
+
+    if cur is not None:
+        _apply(cur)
+    else:
+        with transaction() as (_, own_cur):
+            _apply(own_cur)
+    return added
+
+
 def ensure_runtime_schema() -> dict[str, Any]:
     """Safely ensure new columns, nutrition tables, and backfills exist without dropping or corrupting data."""
     changes: list[str] = []
@@ -194,6 +549,7 @@ def ensure_runtime_schema() -> dict[str, Any]:
 
     has_otps_table = _table_exists("password_reset_otps")
     has_rate_limits_table = _table_exists("otp_rate_limits")
+    has_recipe_ratings = _table_exists("recipe_ratings")
     has_lookup_log_table = _table_exists("nutrition_lookup_log")
     has_notifications_table = _table_exists("user_notifications")
 
@@ -220,7 +576,7 @@ def ensure_runtime_schema() -> dict[str, Any]:
             cur.execute("ALTER TABLE users ADD COLUMN login_locked_until DATETIME NULL DEFAULT NULL AFTER failed_login_attempts")
             changes.append("users.login_locked_until")
 
-        # --- Ingredients table extensions (SPEC §3.1) ---
+        # --- Ingredients table extensions ---
         if "aliases_json" not in ing_cols:
             cur.execute("ALTER TABLE ingredients ADD COLUMN aliases_json LONGTEXT NULL DEFAULT NULL AFTER ingredient_name")
             changes.append("ingredients.aliases_json")
@@ -268,7 +624,7 @@ def ensure_runtime_schema() -> dict[str, Any]:
             )
             changes.append("ingredients.fk_ingredients_verified_by")
 
-        # --- Recipes table extensions (SPEC §3.2) ---
+        # --- Recipes table extensions ---
         if "calories" in rec_cols and not rec_cols["calories"]["is_nullable"]:
             cur.execute("ALTER TABLE recipes MODIFY COLUMN calories INT NULL DEFAULT NULL")
             changes.append("recipes.calories_nullable")
@@ -277,10 +633,11 @@ def ensure_runtime_schema() -> dict[str, Any]:
                 cur.execute(f"ALTER TABLE recipes MODIFY COLUMN `{macro_col}` DECIMAL(8,2) NULL DEFAULT NULL")
                 changes.append(f"recipes.{macro_col}_nullable")
 
+        # Keep recipes.nutrition_status as VARCHAR when already present; add as VARCHAR(32) on fresh DB.
         if "nutrition_status" not in rec_cols:
             cur.execute(
                 "ALTER TABLE recipes ADD COLUMN "
-                "nutrition_status ENUM('complete','partial','missing','unverified') NOT NULL DEFAULT 'complete' AFTER fiber"
+                "nutrition_status VARCHAR(32) NOT NULL DEFAULT 'complete' AFTER fiber"
             )
             changes.append("recipes.nutrition_status")
         if "nutrition_missing_json" not in rec_cols:
@@ -312,7 +669,7 @@ def ensure_runtime_schema() -> dict[str, Any]:
             cur.execute("ALTER TABLE recipes ADD KEY ix_recipes_nutrition_status (nutrition_status)")
             changes.append("recipes.ix_recipes_nutrition_status")
 
-        # --- Recipe ingredients extensions (SPEC §3.3) ---
+        # --- Recipe ingredients extensions ---
         ri_needs_backfill = ("quantity" not in ri_cols) or ("unit_status" not in ri_cols)
         if "quantity" not in ri_cols:
             cur.execute("ALTER TABLE recipe_ingredients ADD COLUMN quantity DECIMAL(10,3) NULL DEFAULT NULL AFTER amount")
@@ -324,7 +681,7 @@ def ensure_runtime_schema() -> dict[str, Any]:
             )
             changes.append("recipe_ingredients.unit_status")
 
-        # --- Existing & new tables (SPEC §3.4, §3.5) ---
+        # --- Existing & new tables ---
         cur.execute(_CHATBOT_KNOWLEDGE_BASE_DDL)
         cur.execute(_CHATBOT_SYNONYMS_DDL)
         cur.execute(_CHATBOT_LEARNED_QA_DDL)
@@ -334,6 +691,20 @@ def ensure_runtime_schema() -> dict[str, Any]:
         cur.execute(_OTP_RATE_LIMITS_DDL)
         if not has_rate_limits_table:
             changes.append("otp_rate_limits")
+        cur.execute(_RECIPE_RATINGS_DDL)
+        if not has_recipe_ratings:
+            changes.append("recipe_ratings")
+            cur.execute(
+                "INSERT IGNORE INTO recipe_ratings (recipe_id, user_id, rating, created_at, updated_at) "
+                "SELECT c.recipe_id, c.user_id, c.rating, c.created_at, c.created_at "
+                "FROM comments c "
+                "JOIN recipes r ON r.recipe_id = c.recipe_id "
+                "WHERE c.rating BETWEEN 1 AND 5 "
+                "AND (r.created_by IS NULL OR c.user_id <> r.created_by)"
+            )
+        changes.extend(ensure_translation_tables(cur))
+        changes.extend(ensure_editorial_tables(cur))
+        changes.extend(ensure_comment_moderation_schema(cur))
         cur.execute(_NUTRITION_LOOKUP_LOG_DDL)
         if not has_lookup_log_table:
             changes.append("nutrition_lookup_log")
@@ -343,13 +714,11 @@ def ensure_runtime_schema() -> dict[str, Any]:
 
         qa_cols = _existing_columns("chatbot_learned_qa")
         if "matched_recipe_ids" not in qa_cols:
-            cur.execute(
-                "ALTER TABLE chatbot_learned_qa ADD COLUMN matched_recipe_ids VARCHAR(255) NULL DEFAULT NULL AFTER keywords_text"
-            )
+            cur.execute("ALTER TABLE chatbot_learned_qa ADD COLUMN matched_recipe_ids VARCHAR(255) NULL DEFAULT NULL AFTER keywords_text")
             changes.append("chatbot_learned_qa.matched_recipe_ids")
 
         # --- Idempotent backfills ---
-        # 1. Seeded / pre-migration ingredients backfill (guarded so post-migration pending/failed rows are never promoted)
+        # 1. Seeded / pre-migration ingredients backfill
         cur.execute(
             "UPDATE ingredients SET "
             "base_unit = CASE WHEN LOWER(unit) LIKE '%ml%' OR LOWER(unit) LIKE '%lít%' OR LOWER(unit) LIKE '%lit%' THEN 'ml' ELSE 'g' END, "
@@ -393,7 +762,7 @@ def ensure_runtime_schema() -> dict[str, Any]:
         if cur.rowcount:
             changes.append(f"backfill.seeded_recipes({cur.rowcount})")
 
-        # 4. Pre-upgrade user recipes (e.g., recipe_id=301) deterministic calculation / NULL fix
+        # 4. Remaining recipes deterministic calculation / NULL fix
         cur.execute("SELECT recipe_id FROM recipes WHERE nutrition_calculated_at IS NULL ORDER BY recipe_id")
         pending_rec_ids = [int(r["recipe_id"]) for r in cur.fetchall()]
         for rid in pending_rec_ids:
@@ -404,6 +773,15 @@ def ensure_runtime_schema() -> dict[str, Any]:
         cur.execute(
             "DELETE FROM chatbot_learned_qa WHERE answer_text LIKE '%chưa có trong CSDL%' "
             "OR answer_text LIKE '%Gợi ý tự nấu%' OR answer_text LIKE '%tự nấu do%'"
+        )
+        cur.execute(
+            "UPDATE recipes r "
+            "LEFT JOIN ("
+            "  SELECT recipe_id, COUNT(*) AS cnt, ROUND(AVG(rating), 2) AS avg_rating "
+            "  FROM recipe_ratings GROUP BY recipe_id"
+            ") agg ON agg.recipe_id = r.recipe_id "
+            "SET r.review_count = COALESCE(agg.cnt, 0), "
+            "    r.rating = COALESCE(agg.avg_rating, 0.00)"
         )
         cur.execute(
             "UPDATE categories c SET recipe_count = ("

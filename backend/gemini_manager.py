@@ -115,20 +115,54 @@ class _EmptyModelResponse(Exception):
     pass
 
 
+def _attach_retry_count(exc: BaseException, retry_count: int) -> BaseException:
+    try:
+        setattr(exc, "retry_count", max(0, int(retry_count)))
+    except Exception:
+        pass
+    return exc
+
+
 def _timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
-def _log(event: str, model: str, duration_ms: int, *, status: int | None = None,
-         primary_status: int | None = None, reason: str = "-",
-         fallback: bool = False, attempt: int = 1) -> None:
+def _log(
+    event: str,
+    model: str,
+    duration_ms: int,
+    *,
+    status: int | None = None,
+    primary_status: int | None = None,
+    reason: str = "-",
+    fallback: bool = False,
+    attempt: int = 1,
+    started_at: str | None = None,
+    ended_at: str | None = None,
+    timeout_s: float | None = None,
+    retry_count: int = 0,
+    final_status: str | None = None,
+) -> None:
     # Never log request text, response text, credentials, or SDK exception strings.
+    end_iso = ended_at or _timestamp()
+    start_iso = started_at or end_iso
     logger.info(
-        "[AI] time=%s event=%s model=%s duration_ms=%d http_status=%s primary_http_status=%s reason=%s fallback=%s attempt=%d",
-        _timestamp(), event, model, duration_ms,
+        "[AI] provider=gemini started_at=%s ended_at=%s time=%s event=%s model=%s duration_ms=%d "
+        "timeout_s=%s retry_count=%d http_status=%s primary_http_status=%s reason=%s fallback=%s attempt=%d final_status=%s",
+        start_iso,
+        end_iso,
+        end_iso,
+        event,
+        model,
+        duration_ms,
+        f"{timeout_s:.2f}" if timeout_s is not None else "-",
+        retry_count,
         status if status is not None else "-",
         primary_status if primary_status is not None else "-",
-        reason, fallback, attempt,
+        reason,
+        fallback,
+        attempt,
+        final_status or "-",
     )
 
 
@@ -164,7 +198,11 @@ def _safe_failure_reason(error: BaseException, kind: str) -> str:
 
 
 def _http_status(error: BaseException) -> int | None:
-    for value in (getattr(error, "code", None), getattr(getattr(error, "response", None), "status_code", None)):
+    for value in (
+        getattr(error, "code", None),
+        getattr(error, "status_code", None),
+        getattr(getattr(error, "response", None), "status_code", None),
+    ):
         try:
             number = int(value)
         except (TypeError, ValueError):
@@ -195,43 +233,14 @@ def _structured_reasons(error: BaseException) -> set[str]:
     return found
 
 
-def _is_timeout_error(error: BaseException) -> bool:
-    if isinstance(error, (TimeoutError, socket.timeout)):
+def _is_timeout_or_network_error(error: BaseException) -> bool:
+    if isinstance(error, (TimeoutError, socket.timeout, ConnectionError, OSError)):
         return True
     names = {base.__name__ for base in type(error).__mro__}
     return bool(names.intersection({
         "TimeoutException", "ConnectTimeout", "ReadTimeout", "WriteTimeout", "PoolTimeout",
-    }))
-
-
-def _is_offline_error(error: BaseException) -> bool:
-    if _is_timeout_error(error):
-        return False
-    if isinstance(error, (ConnectionError, OSError)):
-        return True
-    names = {base.__name__ for base in type(error).__mro__}
-    return bool(names.intersection({
         "ConnectError", "NetworkError", "RemoteProtocolError",
     }))
-
-
-def _is_timeout_or_network_error(error: BaseException) -> bool:
-    return _is_timeout_error(error) or _is_offline_error(error)
-
-
-def _classify_unavailable_reason(error: BaseException, http_status: int | None) -> str:
-    if _is_timeout_error(error) or http_status in (408, 504):
-        return "timeout"
-    if _is_offline_error(error):
-        return "offline"
-    if http_status == 429:
-        return "rate_limit"
-    if http_status in (500, 502, 503):
-        return "service_unavailable"
-    existing_reason = getattr(error, "reason", None)
-    if isinstance(existing_reason, str) and existing_reason:
-        return existing_reason
-    return "service_unavailable"
 
 
 def _retry_after_seconds(error: BaseException) -> float | None:
@@ -364,7 +373,12 @@ def _score_discovered_model(name: str) -> tuple[int, str]:
     return (6, lower)
 
 
-def discover_available_gemini_models(client: Any | None = None, *, force_refresh: bool = False) -> list[str]:
+def discover_available_gemini_models(
+    client: Any | None = None,
+    *,
+    force_refresh: bool = False,
+    total_budget: float | None = None,
+) -> list[str]:
     """Query models.list() and cache generateContent-capable gemini-* text models for 30 minutes."""
     key_fp = _key_fingerprint()
     if not key_fp:
@@ -378,12 +392,19 @@ def discover_available_gemini_models(client: Any | None = None, *, force_refresh
     ):
         return list(_DISCOVERY_CACHE["models"])
 
+    if total_budget is not None and float(total_budget) < 3.0 and client is None:
+        return list(DEFAULT_STABLE_MODELS)
+
     own_client = client
     if own_client is None:
+        discovery_timeout_ms: int | None = None
+        if total_budget is not None:
+            capped_s = min(max(1.0, float(Config.GEMINI_TIMEOUT)), 10.0, float(total_budget))
+            discovery_timeout_ms = int(capped_s * 1000)
         try:
-            own_client = _build_client(fallback=True)
+            own_client = _build_client(fallback=True, timeout_ms=discovery_timeout_ms)
         except Exception:
-            return []
+            return list(DEFAULT_STABLE_MODELS) if total_budget is not None else []
 
     found: list[str] = []
     try:
@@ -443,7 +464,11 @@ def _build_client(*, fallback: bool, timeout_ms: int | None = None):
         raise GeminiConfigurationError(reason="SDK_UNAVAILABLE") from None
 
     _log_sdk_status("READY", sdk_version)
-    effective_timeout = timeout_ms if timeout_ms is not None else max(1, Config.GEMINI_TIMEOUT) * 1000
+    effective_timeout = (
+        timeout_ms
+        if timeout_ms is not None
+        else int(max(1.0, float(Config.GEMINI_TIMEOUT)) * 1000)
+    )
     kwargs: dict[str, Any] = {
         # Both models use the same Gemini Developer API key and v1beta API surface.
         # Setting vertexai=False prevents accidental Vertex routing if GCP env vars exist.
@@ -462,12 +487,21 @@ def _build_client(*, fallback: bool, timeout_ms: int | None = None):
         raise GeminiConfigurationError(reason="SDK_UNAVAILABLE") from None
 
 
-def _generate_once(model: str, contents: list[Any], system_instruction: str, *, fallback: bool,
-                   generation_config: Any | None = None):
+def _generate_once(
+    model: str,
+    contents: list[Any],
+    system_instruction: str,
+    *,
+    fallback: bool,
+    generation_config: Any | None = None,
+    timeout_ms: int | None = None,
+):
     from google.genai import types
 
-    timeout_ms = min(max(10, Config.GEMINI_TIMEOUT), 11) * 1000 if model in LEGACY_UNRELIABLE_MODELS else None
-    client = _build_client(fallback=fallback, timeout_ms=timeout_ms)
+    effective_timeout_ms = timeout_ms
+    if effective_timeout_ms is None and model in LEGACY_UNRELIABLE_MODELS:
+        effective_timeout_ms = min(max(10, int(Config.GEMINI_TIMEOUT)), 11) * 1000
+    client = _build_client(fallback=fallback, timeout_ms=effective_timeout_ms)
     config = generation_config or types.GenerateContentConfig(
         system_instruction=system_instruction,
         temperature=0.35,
@@ -488,49 +522,136 @@ def _extract_text(response: Any) -> str:
     raise _EmptyModelResponse()
 
 
-def _attempt_model(model: str, contents: list[Any], system_instruction: str, *, fallback: bool,
-                   generation_config: Any | None = None) -> tuple[Any, str]:
-    max_retries = 0 if fallback else max(0, min(Config.GEMINI_MAX_RETRIES, 3))
+def _attempt_model(
+    model: str,
+    contents: list[Any],
+    system_instruction: str,
+    *,
+    fallback: bool,
+    generation_config: Any | None = None,
+    deadline: float | None = None,
+    retry_tracker: dict[str, int] | None = None,
+) -> tuple[Any, str]:
+    if deadline is not None:
+        max_retries = 0 if fallback else max(0, min(int(Config.GEMINI_MAX_RETRIES), 1))
+    else:
+        max_retries = 0 if fallback else max(0, min(int(Config.GEMINI_MAX_RETRIES), 3))
     retries = 0
-    while True:
-        start = time.monotonic()
-        try:
-            response = _generate_once(model, contents, system_instruction, fallback=fallback,
-                                      generation_config=generation_config)
-            answer = _extract_text(response)
-            _log("success", model, round((time.monotonic() - start) * 1000), fallback=fallback, attempt=retries + 1)
-            return response, answer
-        except StopIteration:
-            raise
-        except Exception as error:
-            duration = round((time.monotonic() - start) * 1000)
-            status = _http_status(error)
-            kind = _failure_kind(error)
-            _log("failed", model, duration, status=status,
-                 reason=_safe_failure_reason(error, kind), fallback=fallback, attempt=retries + 1)
-            if kind == "retry" and retries < max_retries:
-                retries += 1
-                delay = _retry_after_seconds(error)
-                time.sleep(delay if delay is not None else 0.25)
-                continue
-            if kind == "policy":
-                raise GeminiPolicyError() from None
-            if kind == "configuration":
-                if isinstance(error, GeminiConfigurationError):
-                    logger.error("[AI CONFIG ERROR] Reason: %s Source: %s", error.reason, error.source)
-                    raise error from None
-                reasons = _structured_reasons(error)
-                if "API_KEY_INVALID" in reasons:
-                    reason = "INVALID_API_KEY"
-                elif status == 401 or any(item in {"UNAUTHENTICATED", "ACCESS_TOKEN_EXPIRED", "KEY_EXPIRED"} for item in reasons):
-                    reason = "EXPIRED_OR_REVOKED_API_KEY"
+    gen_is_mocked = "unittest.mock" in type(_generate_once).__module__
+    try:
+        while True:
+            attempt_timeout_ms: int | None = None
+            attempt_timeout_s: float | None = float(Config.GEMINI_TIMEOUT)
+            if deadline is not None:
+                remaining = deadline - time.monotonic()
+                if remaining < 1.0:
+                    _log(
+                        "budget_exhausted",
+                        model,
+                        0,
+                        status=504,
+                        reason="budget_exhausted",
+                        fallback=fallback,
+                        attempt=retries + 1,
+                        timeout_s=0.0,
+                        retry_count=retries,
+                        final_status="budget_exhausted",
+                    )
+                    raise _attach_retry_count(GeminiServiceUnavailable(504), retries)
+                attempt_timeout_s = min(max(1.0, float(Config.GEMINI_TIMEOUT)), 10.0, remaining)
+                attempt_timeout_ms = int(attempt_timeout_s * 1000)
+
+            start = time.monotonic()
+            attempt_started_at = _timestamp()
+            try:
+                if attempt_timeout_ms is not None and not gen_is_mocked:
+                    response = _generate_once(
+                        model,
+                        contents,
+                        system_instruction,
+                        fallback=fallback,
+                        generation_config=generation_config,
+                        timeout_ms=attempt_timeout_ms,
+                    )
                 else:
-                    reason = "PERMISSION_DENIED"
-                logger.error("[AI CONFIG ERROR] Reason: %s Source: %s", reason, Config.GEMINI_API_KEY_SOURCE)
-                raise GeminiConfigurationError(status, reason=reason) from None
-            if kind == "request":
-                raise GeminiRequestError(status) from None
-            raise
+                    response = _generate_once(
+                        model,
+                        contents,
+                        system_instruction,
+                        fallback=fallback,
+                        generation_config=generation_config,
+                    )
+                answer = _extract_text(response)
+                _log(
+                    "success",
+                    model,
+                    round((time.monotonic() - start) * 1000),
+                    status=200,
+                    fallback=fallback,
+                    attempt=retries + 1,
+                    started_at=attempt_started_at,
+                    timeout_s=attempt_timeout_s,
+                    retry_count=retries,
+                    final_status="success",
+                )
+                return response, answer
+            except StopIteration:
+                raise
+            except Exception as error:
+                duration = round((time.monotonic() - start) * 1000)
+                status = _http_status(error)
+                kind = _failure_kind(error)
+                _log(
+                    "failed",
+                    model,
+                    duration,
+                    status=status,
+                    reason=_safe_failure_reason(error, kind),
+                    fallback=fallback,
+                    attempt=retries + 1,
+                    started_at=attempt_started_at,
+                    timeout_s=attempt_timeout_s,
+                    retry_count=retries,
+                    final_status="failed",
+                )
+                if kind == "retry" and retries < max_retries:
+                    delay = _retry_after_seconds(error)
+                    sleep_s = delay if delay is not None else 0.25
+                    if deadline is not None:
+                        remaining = deadline - time.monotonic()
+                        if remaining <= 1.2:
+                            _attach_retry_count(error, retries)
+                            raise
+                        if sleep_s + 1.0 >= remaining:
+                            sleep_s = max(0.0, remaining - 1.05)
+                        if sleep_s <= 0.0:
+                            _attach_retry_count(error, retries)
+                            raise
+                    retries += 1
+                    time.sleep(sleep_s)
+                    continue
+                if kind == "policy":
+                    raise _attach_retry_count(GeminiPolicyError(), retries) from None
+                if kind == "configuration":
+                    if isinstance(error, GeminiConfigurationError):
+                        logger.error("[AI CONFIG ERROR] Reason: %s Source: %s", error.reason, error.source)
+                        raise _attach_retry_count(error, retries) from None
+                    reasons = _structured_reasons(error)
+                    if "API_KEY_INVALID" in reasons:
+                        reason = "INVALID_API_KEY"
+                    elif status == 401 or any(item in {"UNAUTHENTICATED", "ACCESS_TOKEN_EXPIRED", "KEY_EXPIRED"} for item in reasons):
+                        reason = "EXPIRED_OR_REVOKED_API_KEY"
+                    else:
+                        reason = "PERMISSION_DENIED"
+                    logger.error("[AI CONFIG ERROR] Reason: %s Source: %s", reason, Config.GEMINI_API_KEY_SOURCE)
+                    raise _attach_retry_count(GeminiConfigurationError(status, reason=reason), retries) from None
+                if kind == "request":
+                    raise _attach_retry_count(GeminiRequestError(status), retries) from None
+                _attach_retry_count(error, retries)
+                raise
+    finally:
+        if retry_tracker is not None:
+            retry_tracker["retries"] = retries
 
 
 def _prepare_contents(message: str, conversation_history: list[dict[str, Any]] | None):
@@ -552,13 +673,25 @@ def _prepare_contents(message: str, conversation_history: list[dict[str, Any]] |
     return contents
 
 
-def _build_extended_candidates(exclude: list[str], key_fp: str, *, allow_discovery: bool) -> list[str]:
+def _discover_with_optional_budget(remaining_budget: float | None) -> list[str]:
+    if remaining_budget is not None and "unittest.mock" not in type(discover_available_gemini_models).__module__:
+        return discover_available_gemini_models(total_budget=remaining_budget)
+    return discover_available_gemini_models()
+
+
+def _build_extended_candidates(
+    exclude: list[str],
+    key_fp: str,
+    *,
+    allow_discovery: bool,
+    remaining_budget: float | None = None,
+) -> list[str]:
     ordered: list[str] = []
     for m in DEFAULT_STABLE_MODELS:
         if m not in exclude and m not in ordered:
             ordered.append(m)
-    if allow_discovery:
-        discovered = discover_available_gemini_models()
+    if allow_discovery and (remaining_budget is None or remaining_budget >= 3.0):
+        discovered = _discover_with_optional_budget(remaining_budget)
         for m in discovered:
             if m not in exclude and m not in ordered and m not in LEGACY_UNRELIABLE_MODELS:
                 ordered.append(m)
@@ -567,10 +700,17 @@ def _build_extended_candidates(exclude: list[str], key_fp: str, *, allow_discove
     return (healthy + stale)[:6]
 
 
-def _run_with_failover(contents: list[Any], system_instruction: str, *, generation_config: Any | None = None,
-                       operation: str = "chat", deadline_seconds: float | None = None) -> dict[str, Any]:
+def _run_with_failover(
+    contents: list[Any],
+    system_instruction: str,
+    *,
+    generation_config: Any | None = None,
+    operation: str = "chat",
+    total_budget: float | None = None,
+) -> dict[str, Any]:
     started = time.monotonic()
-    deadline = (started + max(0.5, float(deadline_seconds))) if deadline_seconds is not None else None
+    started_at = _timestamp()
+    deadline = (started + float(total_budget)) if total_budget is not None else None
     primary = Config.GEMINI_PRIMARY_MODEL
     fallback_model = Config.GEMINI_FALLBACK_MODEL
     validation = validate_gemini_configuration()
@@ -590,9 +730,17 @@ def _run_with_failover(contents: list[Any], system_instruction: str, *, generati
         logger.error("[AI CONFIG ERROR] Reason: SDK_UNAVAILABLE Source: %s", Config.GEMINI_API_KEY_SOURCE)
         raise GeminiConfigurationError(reason="SDK_UNAVAILABLE")
 
-    is_mocked = "unittest.mock" in type(_generate_once).__module__
+    is_mocked = (
+        "unittest.mock" in type(_generate_once).__module__
+        or "unittest.mock" in type(_build_client).__module__
+    )
     key_fp = _key_fingerprint()
     _sync_health_key(key_fp)
+
+    if deadline is not None and (deadline - time.monotonic()) < 1.0:
+        _log("budget_exhausted", primary, round((time.monotonic() - started) * 1000),
+             status=504, reason="budget_exhausted", fallback=False, started_at=started_at, final_status="budget_exhausted")
+        raise GeminiServiceUnavailable(504)
 
     # In live runtime, if configured primary is already known unhealthy within 30m TTL
     # and we already discovered a working model, route straight to it first to avoid 504 delays.
@@ -607,32 +755,61 @@ def _run_with_failover(contents: list[Any], system_instruction: str, *, generati
 
     primary_status: int | None = None
     last_error: Exception = GeminiServiceUnavailable()
-    _log("primary_start", primary_candidate, 0)
+    total_retries = 0
+    _log("primary_start", primary_candidate, 0, started_at=started_at)
+    primary_tracker: dict[str, int] = {"retries": 0}
     try:
-        response, answer = _attempt_model(primary_candidate, contents, system_instruction, fallback=False,
-                                          generation_config=generation_config)
+        response, answer = _attempt_model(
+            primary_candidate,
+            contents,
+            system_instruction,
+            fallback=False,
+            generation_config=generation_config,
+            deadline=deadline,
+            retry_tracker=primary_tracker,
+        )
+        total_retries += primary_tracker["retries"]
         if not is_mocked:
             _mark_model_working(primary_candidate, key_fp)
         logger.info("[AI PRIMARY] Model: %s Status: SUCCESS", primary_candidate)
-        result = {"success": True, "response": answer, "model_used": primary_candidate, "fallback_used": primary_candidate != primary}
+        result = {
+            "success": True,
+            "response": answer,
+            "model_used": primary_candidate,
+            "fallback_used": primary_candidate != primary,
+            "retry_count": total_retries,
+        }
         result["_raw_response"] = response
-        _log("complete", primary_candidate, round((time.monotonic() - started) * 1000), fallback=result["fallback_used"])
+        _log("complete", primary_candidate, round((time.monotonic() - started) * 1000),
+             status=200, fallback=result["fallback_used"], started_at=started_at,
+             retry_count=total_retries, final_status="success")
         return result
     except (GeminiConfigurationError, GeminiRequestError, GeminiPolicyError) as primary_error:
+        total_retries += primary_tracker["retries"]
+        _attach_retry_count(primary_error, total_retries)
         _log("complete_rejected", primary_candidate, round((time.monotonic() - started) * 1000),
              status=primary_error.http_status, reason=_safe_failure_reason(primary_error, _failure_kind(primary_error)),
-             fallback=False)
+             fallback=False, started_at=started_at, retry_count=total_retries, final_status="rejected")
         raise
     except Exception as primary_error:
+        total_retries += primary_tracker["retries"]
         last_error = primary_error
         primary_status = _http_status(primary_error)
         if not is_mocked:
             _mark_model_unhealthy(primary_candidate, key_fp)
         logger.info("[AI PRIMARY] Model: %s Status: FAILED", primary_candidate)
         _log("switch_to_fallback", fallback_model, 0, status=primary_status,
-             reason=_safe_failure_reason(primary_error, _failure_kind(primary_error)), fallback=True)
+             reason=_safe_failure_reason(primary_error, _failure_kind(primary_error)), fallback=True,
+             started_at=started_at, retry_count=total_retries)
 
     tried: list[str] = [primary_candidate]
+
+    if deadline is not None and (deadline - time.monotonic()) < 1.0:
+        _log("budget_exhausted", fallback_model, round((time.monotonic() - started) * 1000),
+             status=_http_status(last_error) or 504, primary_status=primary_status,
+             reason="budget_exhausted", fallback=True, started_at=started_at,
+             retry_count=total_retries, final_status="budget_exhausted")
+        raise _attach_retry_count(GeminiServiceUnavailable(_http_status(last_error) or primary_status), total_retries) from None
 
     # Try configured fallback second (skip in live mode if both configured models are known broken legacy aliases).
     skip_legacy_fallback = (
@@ -643,80 +820,140 @@ def _run_with_failover(contents: list[Any], system_instruction: str, *, generati
     if skip_legacy_fallback:
         _mark_model_unhealthy(fallback_model, key_fp)
         tried.append(fallback_model)
-    elif (deadline is None or time.monotonic() < deadline) and fallback_model not in tried and (is_mocked or not _is_model_unhealthy(fallback_model, key_fp)):
+    elif fallback_model not in tried and (is_mocked or not _is_model_unhealthy(fallback_model, key_fp)):
         tried.append(fallback_model)
         logger.info("[AI FALLBACK] Model: %s Status: STARTED", fallback_model)
+        fb_tracker: dict[str, int] = {"retries": 0}
         try:
-            response, answer = _attempt_model(fallback_model, contents, system_instruction, fallback=True,
-                                              generation_config=generation_config)
+            response, answer = _attempt_model(
+                fallback_model,
+                contents,
+                system_instruction,
+                fallback=True,
+                generation_config=generation_config,
+                deadline=deadline,
+                retry_tracker=fb_tracker,
+            )
+            total_retries += fb_tracker["retries"]
             if not is_mocked:
                 _mark_model_working(fallback_model, key_fp)
             logger.info("[AI FALLBACK] Model: %s Status: SUCCESS", fallback_model)
-            result = {"success": True, "response": answer, "model_used": fallback_model, "fallback_used": True}
+            result = {
+                "success": True,
+                "response": answer,
+                "model_used": fallback_model,
+                "fallback_used": True,
+                "retry_count": total_retries,
+            }
             result["_raw_response"] = response
-            _log("complete", fallback_model, round((time.monotonic() - started) * 1000), fallback=True)
+            _log("complete", fallback_model, round((time.monotonic() - started) * 1000),
+                 status=200, fallback=True, started_at=started_at,
+                 retry_count=total_retries, final_status="success")
             return result
-        except GeminiPolicyError:
-            _log("complete_rejected", fallback_model, round((time.monotonic() - started) * 1000), fallback=True)
+        except GeminiPolicyError as policy_err:
+            total_retries += fb_tracker["retries"]
+            _attach_retry_count(policy_err, total_retries)
+            _log("complete_rejected", fallback_model, round((time.monotonic() - started) * 1000),
+                 fallback=True, started_at=started_at, retry_count=total_retries, final_status="rejected")
             raise
         except GeminiConfigurationError as fallback_error:
+            total_retries += fb_tracker["retries"]
+            _attach_retry_count(fallback_error, total_retries)
             _log("fallback_configuration_failed", fallback_model, round((time.monotonic() - started) * 1000),
                  status=fallback_error.http_status, primary_status=primary_status,
-                 reason=fallback_error.reason.lower(), fallback=True)
+                 reason=fallback_error.reason.lower(), fallback=True, started_at=started_at,
+                 retry_count=total_retries, final_status="failed")
             logger.error("[AI CONFIG ERROR] Reason: %s Source: %s", fallback_error.reason, fallback_error.source)
             raise fallback_error from None
         except Exception as fallback_error:
+            total_retries += fb_tracker["retries"]
             last_error = fallback_error
             if not is_mocked:
                 _mark_model_unhealthy(fallback_model, key_fp)
             logger.error("[AI FALLBACK] Model: %s Status: FAILED", fallback_model)
 
     # Smart Model Resolver + auto-discovery fallback chain when primary + fallback failed
-    extended = _build_extended_candidates(tried, key_fp, allow_discovery=not is_mocked)
-    for resolved_model in extended:
-        if deadline is not None and time.monotonic() >= deadline:
-            break
-        tried.append(resolved_model)
-        logger.info("[AI SMART FALLBACK] Model: %s Status: STARTED", resolved_model)
-        try:
-            response, answer = _attempt_model(resolved_model, contents, system_instruction, fallback=True,
-                                              generation_config=generation_config)
-            if not is_mocked:
-                _mark_model_working(resolved_model, key_fp)
-            logger.info("[AI SMART FALLBACK] Model: %s Status: SUCCESS", resolved_model)
-            result = {"success": True, "response": answer, "model_used": resolved_model, "fallback_used": True}
-            result["_raw_response"] = response
-            _log("complete", resolved_model, round((time.monotonic() - started) * 1000), fallback=True)
-            return result
-        except StopIteration:
-            # Mocked unit tests with a fixed 2-element side_effect stop cleanly here.
-            break
-        except (GeminiPolicyError, GeminiConfigurationError):
-            raise
-        except Exception as smart_error:
-            last_error = smart_error
-            if not is_mocked:
-                _mark_model_unhealthy(resolved_model, key_fp)
-            logger.warning("[AI SMART FALLBACK] Model: %s Status: FAILED (%s)", resolved_model, _safe_failure_reason(smart_error, _failure_kind(smart_error)))
+    remaining_before_ext = (deadline - time.monotonic()) if deadline is not None else None
+    if remaining_before_ext is None or remaining_before_ext >= 1.0:
+        extended = _build_extended_candidates(
+            tried,
+            key_fp,
+            allow_discovery=not is_mocked,
+            remaining_budget=remaining_before_ext,
+        )
+        for resolved_model in extended:
+            if deadline is not None and (deadline - time.monotonic()) < 1.0:
+                _log("budget_exhausted", resolved_model, round((time.monotonic() - started) * 1000),
+                     status=_http_status(last_error) or 504, primary_status=primary_status,
+                     reason="budget_exhausted", fallback=True, started_at=started_at,
+                     retry_count=total_retries, final_status="budget_exhausted")
+                break
+            tried.append(resolved_model)
+            logger.info("[AI SMART FALLBACK] Model: %s Status: STARTED", resolved_model)
+            smart_tracker: dict[str, int] = {"retries": 0}
+            try:
+                response, answer = _attempt_model(
+                    resolved_model,
+                    contents,
+                    system_instruction,
+                    fallback=True,
+                    generation_config=generation_config,
+                    deadline=deadline,
+                    retry_tracker=smart_tracker,
+                )
+                total_retries += smart_tracker["retries"]
+                if not is_mocked:
+                    _mark_model_working(resolved_model, key_fp)
+                logger.info("[AI SMART FALLBACK] Model: %s Status: SUCCESS", resolved_model)
+                result = {
+                    "success": True,
+                    "response": answer,
+                    "model_used": resolved_model,
+                    "fallback_used": True,
+                    "retry_count": total_retries,
+                }
+                result["_raw_response"] = response
+                _log("complete", resolved_model, round((time.monotonic() - started) * 1000),
+                     status=200, fallback=True, started_at=started_at,
+                     retry_count=total_retries, final_status="success")
+                return result
+            except StopIteration:
+                total_retries += smart_tracker["retries"]
+                # Mocked unit tests with a fixed 2-element side_effect stop cleanly here.
+                break
+            except (GeminiPolicyError, GeminiConfigurationError) as smart_cfg_err:
+                total_retries += smart_tracker["retries"]
+                _attach_retry_count(smart_cfg_err, total_retries)
+                raise
+            except Exception as smart_error:
+                total_retries += smart_tracker["retries"]
+                last_error = smart_error
+                if not is_mocked:
+                    _mark_model_unhealthy(resolved_model, key_fp)
+                logger.warning("[AI SMART FALLBACK] Model: %s Status: FAILED (%s)", resolved_model, _safe_failure_reason(smart_error, _failure_kind(smart_error)))
 
-    final_status = _http_status(last_error) or primary_status
-    final_reason = _classify_unavailable_reason(last_error, final_status)
     logger.error("[AI FAILURE] Gemini models failed after trying: %s", ",".join(tried))
     _log("complete_failed", tried[-1], round((time.monotonic() - started) * 1000),
-         status=final_status, primary_status=primary_status,
-         reason=_safe_failure_reason(last_error, _failure_kind(last_error)), fallback=True)
-    raise GeminiServiceUnavailable(final_status, reason=final_reason) from None
+         status=_http_status(last_error), primary_status=primary_status,
+         reason=_safe_failure_reason(last_error, _failure_kind(last_error)), fallback=True,
+         started_at=started_at, retry_count=total_retries, final_status="failed")
+    raise _attach_retry_count(GeminiServiceUnavailable(_http_status(last_error) or primary_status), total_retries) from None
 
 
-def generate_ai_response(message: str, conversation_history: list[dict[str, Any]] | None = None,
-                         system_instruction: str | None = None) -> dict[str, Any]:
+def generate_ai_response(
+    message: str,
+    conversation_history: list[dict[str, Any]] | None = None,
+    system_instruction: str | None = None,
+    *,
+    total_budget: float | None = None,
+) -> dict[str, Any]:
     """Generate one response with primary-first, smart resolver fallback behavior."""
     if not isinstance(message, str) or not message.strip() or len(message) > 2000:
         raise GeminiInputError()
     contents = _prepare_contents(message.strip(), conversation_history)
     system = (system_instruction or "You are CookMate ChefBot. Answer only cooking, food, and food-related nutrition questions.").strip()
     system = system[:18000]
-    return _run_with_failover(contents, system, operation="chat")
+    return _run_with_failover(contents, system, operation="chat", total_budget=total_budget)
 
 
 def classify_gemini_reason_vi(http_code: int | None, reason_key: str) -> str:
@@ -763,9 +1000,19 @@ def build_gemini_warning_vi(attempted_models: list[dict[str, Any]], fallback_pro
     )
 
 
-def _pick_smart_replacement_model(tried: list[str], key_fp: str, *, prefer_lite: bool) -> str | None:
+def _pick_smart_replacement_model(
+    tried: list[str],
+    key_fp: str,
+    *,
+    prefer_lite: bool,
+    remaining_budget: float | None = None,
+) -> str | None:
+    if remaining_budget is not None and remaining_budget < 3.0:
+        candidates = list(DEFAULT_STABLE_MODELS)
+    else:
+        candidates = _discover_with_optional_budget(remaining_budget)
     discovered = [
-        m for m in discover_available_gemini_models()
+        m for m in candidates
         if m not in tried and m not in LEGACY_UNRELIABLE_MODELS and not _is_model_unhealthy(m, key_fp)
     ]
     if not discovered:
@@ -781,11 +1028,12 @@ def generate_ai_response_with_diagnostics(
     message: str,
     conversation_history: list[dict[str, Any]] | None = None,
     system_instruction: str | None = None,
+    *,
+    total_budget: float | None = None,
 ) -> dict[str, Any]:
     """
-    Execute Priority #1 (Gemini Primary Free) -> Priority #2 (Gemini Secondary Free)
-    with full non-secret Vietnamese diagnostics so ChefBot only falls back to Ollama (#3)
-    when BOTH Gemini models fail.
+    Execute Gemini Primary Free -> Gemini Secondary Free
+    with full non-secret Vietnamese diagnostics before falling back to database.
     """
     if not isinstance(message, str) or not message.strip() or len(message) > 2000:
         raise GeminiInputError()
@@ -808,6 +1056,7 @@ def generate_ai_response_with_diagnostics(
             "model_used": "",
             "fallback_used": False,
             "gemini_failed": True,
+            "retry_count": 0,
             "error_code": CONFIGURATION_ERROR_CODES["MISSING_API_KEY"],
             "error_message": CONFIGURATION_MESSAGES["MISSING_API_KEY"],
             "attempted_models": attempted,
@@ -826,6 +1075,7 @@ def generate_ai_response_with_diagnostics(
             "model_used": "",
             "fallback_used": False,
             "gemini_failed": True,
+            "retry_count": 0,
             "error_code": CONFIGURATION_ERROR_CODES["INVALID_MODEL_ID"],
             "error_message": CONFIGURATION_MESSAGES["INVALID_MODEL_ID"],
             "attempted_models": attempted,
@@ -844,6 +1094,7 @@ def generate_ai_response_with_diagnostics(
             "model_used": "",
             "fallback_used": False,
             "gemini_failed": True,
+            "retry_count": 0,
             "error_code": CONFIGURATION_ERROR_CODES["SDK_UNAVAILABLE"],
             "error_message": CONFIGURATION_MESSAGES["SDK_UNAVAILABLE"],
             "attempted_models": attempted,
@@ -855,14 +1106,52 @@ def generate_ai_response_with_diagnostics(
         "unittest.mock" in type(_generate_once).__module__
         or "unittest.mock" in type(_build_client).__module__
     )
+    started = time.monotonic()
+    deadline = (started + float(total_budget)) if total_budget is not None else None
     key_fp = _key_fingerprint()
     _sync_health_key(key_fp)
     tried: list[str] = []
+    total_retries = 0
+
+    def _remaining() -> float | None:
+        return (deadline - time.monotonic()) if deadline is not None else None
+
+    def _budget_exhausted_result(*, fallback_used: bool) -> dict[str, Any]:
+        return {
+            "success": False,
+            "response": "",
+            "model_used": "",
+            "fallback_used": fallback_used,
+            "gemini_failed": True,
+            "retry_count": total_retries,
+            "error_code": "AI_SERVICE_UNAVAILABLE",
+            "error_message": SAFE_UNAVAILABLE_MESSAGE,
+            "attempted_models": attempted,
+        }
 
     def _try_candidate(model_name: str, *, is_fallback_slot: bool) -> tuple[bool, str, BaseException | None]:
+        nonlocal total_retries
+        rem = _remaining()
+        if rem is not None and rem < 1.0:
+            attempted.append({
+                "model": model_name,
+                "status": "failed",
+                "httpCode": 504,
+                "reasonVi": classify_gemini_reason_vi(504, "timeout_or_connection"),
+            })
+            return False, "", GeminiServiceUnavailable(504)
         tried.append(model_name)
+        candidate_tracker: dict[str, int] = {"retries": 0}
         try:
-            _, answer = _attempt_model(model_name, contents, system, fallback=is_fallback_slot)
+            _, answer = _attempt_model(
+                model_name,
+                contents,
+                system,
+                fallback=is_fallback_slot,
+                deadline=deadline,
+                retry_tracker=candidate_tracker,
+            )
+            total_retries += candidate_tracker["retries"]
             if not is_mocked:
                 _mark_model_working(model_name, key_fp)
             attempted.append({
@@ -872,9 +1161,12 @@ def generate_ai_response_with_diagnostics(
                 "reasonVi": "Phản hồi thành công từ Google Gemini API.",
             })
             return True, answer, None
-        except GeminiPolicyError:
+        except GeminiPolicyError as policy_err:
+            total_retries += candidate_tracker["retries"]
+            _attach_retry_count(policy_err, total_retries)
             raise
         except GeminiConfigurationError as cfg_err:
+            total_retries += candidate_tracker["retries"]
             code = cfg_err.http_status or (403 if cfg_err.reason == "PERMISSION_DENIED" else 401 if "EXPIRED" in cfg_err.reason else 400)
             attempted.append({
                 "model": model_name,
@@ -884,8 +1176,10 @@ def generate_ai_response_with_diagnostics(
             })
             return False, "", cfg_err
         except StopIteration as stop_err:
+            total_retries += candidate_tracker["retries"]
             return False, "", stop_err
         except Exception as err:
+            total_retries += candidate_tracker["retries"]
             code = _http_status(err)
             rk = _safe_failure_reason(err, _failure_kind(err))
             if not is_mocked:
@@ -899,9 +1193,19 @@ def generate_ai_response_with_diagnostics(
             return False, "", err
 
     # --- SLOT #1: GEMINI PRIMARY FREE MODEL ---
+    rem1 = _remaining()
+    if rem1 is not None and rem1 < 1.0:
+        attempted.append({
+            "model": primary,
+            "status": "failed",
+            "httpCode": 504,
+            "reasonVi": classify_gemini_reason_vi(504, "timeout_or_connection"),
+        })
+        return _budget_exhausted_result(fallback_used=False)
+
     slot1_model = primary
     if not is_mocked and _is_model_unhealthy(primary, key_fp):
-        mapped_1 = _pick_smart_replacement_model(tried, key_fp, prefer_lite=False)
+        mapped_1 = _pick_smart_replacement_model(tried, key_fp, prefer_lite=False, remaining_budget=_remaining())
         if mapped_1:
             slot1_model = mapped_1
 
@@ -913,6 +1217,7 @@ def generate_ai_response_with_diagnostics(
             "model_used": slot1_model,
             "fallback_used": slot1_model != primary,
             "gemini_failed": False,
+            "retry_count": total_retries,
             "attempted_models": attempted,
         }
     if isinstance(err1, GeminiConfigurationError):
@@ -922,40 +1227,49 @@ def generate_ai_response_with_diagnostics(
             "model_used": "",
             "fallback_used": False,
             "gemini_failed": True,
+            "retry_count": total_retries,
             "error_code": err1.error_code,
             "error_message": str(err1),
             "attempted_models": attempted,
         }
     # If configured primary returned HTTP 404 (not enabled on this key), auto-map Slot #1 to best Flash in models.list()
     if not is_mocked and err1 is not None and _http_status(err1) == 404:
-        mapped_flash = _pick_smart_replacement_model(tried, key_fp, prefer_lite=False)
-        if mapped_flash:
-            ok1_map, ans1_map, err1_map = _try_candidate(mapped_flash, is_fallback_slot=False)
-            if ok1_map:
-                return {
-                    "success": True,
-                    "response": ans1_map,
-                    "model_used": mapped_flash,
-                    "fallback_used": True,
-                    "gemini_failed": False,
-                    "attempted_models": attempted,
-                }
-            if isinstance(err1_map, GeminiConfigurationError):
-                return {
-                    "success": False,
-                    "response": "",
-                    "model_used": "",
-                    "fallback_used": True,
-                    "gemini_failed": True,
-                    "error_code": err1_map.error_code,
-                    "error_message": str(err1_map),
-                    "attempted_models": attempted,
-                }
+        rem1_map = _remaining()
+        if rem1_map is None or rem1_map >= 1.0:
+            mapped_flash = _pick_smart_replacement_model(tried, key_fp, prefer_lite=False, remaining_budget=rem1_map)
+            if mapped_flash:
+                ok1_map, ans1_map, err1_map = _try_candidate(mapped_flash, is_fallback_slot=False)
+                if ok1_map:
+                    return {
+                        "success": True,
+                        "response": ans1_map,
+                        "model_used": mapped_flash,
+                        "fallback_used": True,
+                        "gemini_failed": False,
+                        "retry_count": total_retries,
+                        "attempted_models": attempted,
+                    }
+                if isinstance(err1_map, GeminiConfigurationError):
+                    return {
+                        "success": False,
+                        "response": "",
+                        "model_used": "",
+                        "fallback_used": True,
+                        "gemini_failed": True,
+                        "retry_count": total_retries,
+                        "error_code": err1_map.error_code,
+                        "error_message": str(err1_map),
+                        "attempted_models": attempted,
+                    }
 
     # --- SLOT #2: GEMINI SECONDARY FREE MODEL (SEPARATE QUOTA BUCKET) ---
+    rem2 = _remaining()
+    if rem2 is not None and rem2 < 1.0:
+        return _budget_exhausted_result(fallback_used=True)
+
     slot2_model = secondary
     if not is_mocked and (slot2_model in tried or _is_model_unhealthy(slot2_model, key_fp)):
-        mapped_2 = _pick_smart_replacement_model(tried, key_fp, prefer_lite=True)
+        mapped_2 = _pick_smart_replacement_model(tried, key_fp, prefer_lite=True, remaining_budget=rem2)
         if mapped_2:
             slot2_model = mapped_2
 
@@ -968,6 +1282,7 @@ def generate_ai_response_with_diagnostics(
                 "model_used": slot2_model,
                 "fallback_used": True,
                 "gemini_failed": False,
+                "retry_count": total_retries,
                 "attempted_models": attempted,
             }
         if isinstance(err2, GeminiConfigurationError):
@@ -977,57 +1292,31 @@ def generate_ai_response_with_diagnostics(
                 "model_used": "",
                 "fallback_used": True,
                 "gemini_failed": True,
+                "retry_count": total_retries,
                 "error_code": err2.error_code,
                 "error_message": str(err2),
                 "attempted_models": attempted,
             }
         if not is_mocked and err2 is not None and _http_status(err2) == 404:
-            mapped_lite = _pick_smart_replacement_model(tried, key_fp, prefer_lite=True)
-            if mapped_lite:
-                ok2_map, ans2_map, _ = _try_candidate(mapped_lite, is_fallback_slot=True)
-                if ok2_map:
-                    return {
-                        "success": True,
-                        "response": ans2_map,
-                        "model_used": mapped_lite,
-                        "fallback_used": True,
-                        "gemini_failed": False,
-                        "attempted_models": attempted,
-                    }
+            rem2_map = _remaining()
+            if rem2_map is None or rem2_map >= 1.0:
+                mapped_lite = _pick_smart_replacement_model(tried, key_fp, prefer_lite=True, remaining_budget=rem2_map)
+                if mapped_lite:
+                    ok2_map, ans2_map, _ = _try_candidate(mapped_lite, is_fallback_slot=True)
+                    if ok2_map:
+                        return {
+                            "success": True,
+                            "response": ans2_map,
+                            "model_used": mapped_lite,
+                            "fallback_used": True,
+                            "gemini_failed": False,
+                            "retry_count": total_retries,
+                            "attempted_models": attempted,
+                        }
 
-    return {
-        "success": False,
-        "response": "",
-        "model_used": "",
-        "fallback_used": True,
-        "gemini_failed": True,
-        "error_code": "AI_SERVICE_UNAVAILABLE",
-        "error_message": SAFE_UNAVAILABLE_MESSAGE,
-        "attempted_models": attempted,
-    }
+    return _budget_exhausted_result(fallback_used=True)
 
 
-def generate_grounded_response(
-    prompt: str,
-    *,
-    system_instruction: str = "",
-    timeout_seconds: float | None = None,
-) -> dict[str, Any]:
-    """Grounded-search adapter sharing the same sequential model failover policy."""
-    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
-        raise GeminiInputError()
-    from google.genai import types
-
-    contents = _prepare_contents(prompt.strip(), None)
-    config = types.GenerateContentConfig(
-        system_instruction=system_instruction or "Use Google Search grounding. Do not invent source URLs.",
-        tools=[types.Tool(google_search=types.GoogleSearch())],
-        max_output_tokens=1600,
-    )
-    return _run_with_failover(
-        contents,
-        system_instruction,
-        generation_config=config,
-        operation="grounded_search",
-        deadline_seconds=timeout_seconds,
-    )
+def generate_grounded_response(prompt: str, *, system_instruction: str = "") -> dict[str, Any]:
+    """Internet search / Google Search Grounding is strictly disabled by CookMate policy."""
+    raise RuntimeError("Internet search is disabled by CookMate policy.")

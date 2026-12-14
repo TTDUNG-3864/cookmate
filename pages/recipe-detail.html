@@ -28,10 +28,10 @@
           <i class="fa-solid fa-arrow-left"></i> Quay lại danh sách
         </a>
         <div class="detail-topbar-actions">
-          <button class="btn btn-ghost btn-sm" id="kitchenModeBtn" onclick="toggleKitchenMode()" title="Bật chữ lớn dễ nhìn khi đang đứng nấu ăn">
+          <button class="btn btn-ghost btn-sm" id="kitchenModeBtn" data-detail-action="toggle-kitchen" title="Bật chữ lớn dễ nhìn khi đang đứng nấu ăn">
             <i class="fa-solid fa-mobile-screen-button"></i> <span>Chế độ Đứng bếp</span>
           </button>
-          <button class="btn btn-primary btn-sm btn-favorite-toggle" id="detailFavBtn" onclick="toggleDetailFavorite()">
+          <button class="btn btn-primary btn-sm btn-favorite-toggle" id="detailFavBtn" data-detail-action="toggle-fav">
             <i class="fa-regular fa-heart"></i> <span>Yêu thích</span>
           </button>
         </div>
@@ -54,7 +54,7 @@
             Có thể bạn cũng thích
           </h2>
         </div>
-        <div class="recipe-grid" id="relatedGrid"></div>
+        <div class="recipe-grid related-grid" id="relatedGrid"></div>
       </section>
 
     </div>
@@ -77,8 +77,136 @@
     var currentServings = 4;
     var baseServings = 4;
     var isKitchenMode = false;
+    var selectedRatingStar = 0;
+    var loadedPublicComments = [];
+    var loadedMyComments = [];
+    var commentsLoadedForRecipeId = null;
+    var commentsLoading = false;
+    var editingCommentId = null;
+    var lastCommentFeedback = null;
+    var relatedAttemptedForRecipeId = null;
+    var relatedLoadedForRecipeId = null;
+    var relatedLoadingForRecipeId = null;
+
+    var COMMENT_STATUS_FALLBACK = {
+      PENDING_REVIEW: {
+        label: 'Đang chờ duyệt',
+        message: 'Bình luận của bạn đã được gửi và đang chờ quản trị viên phê duyệt. Cảm ơn bạn đã đóng góp cho CookMate.',
+        tone: 'pending',
+        canEdit: true
+      },
+      FLAGGED_REVIEW: {
+        label: 'Đang kiểm tra thêm',
+        message: 'Bình luận của bạn đang được kiểm tra thêm trước khi hiển thị.',
+        tone: 'warning',
+        canEdit: true
+      },
+      EDIT_REQUESTED: {
+        label: 'Cần chỉnh sửa',
+        message: 'Bình luận cần được chỉnh sửa trước khi có thể tiếp tục xét duyệt.',
+        tone: 'info',
+        canEdit: true
+      },
+      BLOCKED: {
+        label: 'Chưa đạt tiêu chuẩn cộng đồng',
+        message: 'Bình luận chưa thể được gửi vì có nội dung không phù hợp với quy định cộng đồng CookMate. Vui lòng chỉnh sửa và thử lại.',
+        tone: 'danger',
+        canEdit: false
+      },
+      REJECTED: {
+        label: 'Không được duyệt',
+        message: 'Bình luận của bạn chưa được phê duyệt hiển thị công khai.',
+        tone: 'danger',
+        canEdit: false
+      },
+      HIDDEN: {
+        label: 'Đã tạm ẩn',
+        message: 'Bình luận này hiện đang được tạm ẩn khỏi hiển thị công khai.',
+        tone: 'muted',
+        canEdit: false
+      },
+      APPROVED: {
+        label: 'Đã duyệt hiển thị',
+        message: 'Bình luận của bạn đã được duyệt và hiển thị công khai.',
+        tone: 'success',
+        canEdit: true
+      }
+    };
 
     document.addEventListener('DOMContentLoaded', function() {
+      var detailTopbar = document.querySelector('.detail-topbar');
+      var detailContainer = document.getElementById('recipeDetailContainer');
+
+      var handleDetailClick = function(ev) {
+        var target = ev.target;
+        if (!target || !target.closest) return;
+        var detailAct = target.closest('[data-detail-action]');
+        if (detailAct) {
+          var act = detailAct.getAttribute('data-detail-action');
+          if (act === 'toggle-kitchen') toggleKitchenMode();
+          else if (act === 'toggle-fav') toggleDetailFavorite();
+          else if (act === 'share') shareRecipe();
+          return;
+        }
+        var stepDeltaBtn = target.closest('[data-servings-delta]');
+        if (stepDeltaBtn) {
+          adjustServings(Number(stepDeltaBtn.getAttribute('data-servings-delta')));
+          return;
+        }
+        var stepCheckBtn = target.closest('.step-check-btn[data-check-step]');
+        if (stepCheckBtn) {
+          toggleStepCompleted(Number(stepCheckBtn.getAttribute('data-check-step')));
+          return;
+        }
+        var editCommentBtn = target.closest('[data-edit-comment-id]');
+        if (editCommentBtn) {
+          editingCommentId = Number(editCommentBtn.getAttribute('data-edit-comment-id'));
+          renderComments();
+          var editArea = document.getElementById('inlineEditCommentInput-' + editingCommentId);
+          if (editArea) editArea.focus();
+          return;
+        }
+        var cancelEditBtn = target.closest('[data-cancel-edit-comment]');
+        if (cancelEditBtn) {
+          editingCommentId = null;
+          renderComments();
+          return;
+        }
+        var delCommentBtn = target.closest('[data-delete-comment-id]');
+        if (delCommentBtn) {
+          deleteUserComment(Number(delCommentBtn.getAttribute('data-delete-comment-id')));
+        }
+      };
+
+      if (detailTopbar && !detailTopbar.dataset.rdBound) {
+        detailTopbar.dataset.rdBound = '1';
+        detailTopbar.addEventListener('click', handleDetailClick);
+      }
+      if (detailContainer && !detailContainer.dataset.rdBound) {
+        detailContainer.dataset.rdBound = '1';
+        detailContainer.addEventListener('click', handleDetailClick);
+        detailContainer.addEventListener('submit', function(ev) {
+          if (ev.target && ev.target.id === 'commentForm') {
+            handleCommentSubmit(ev);
+          } else if (ev.target && ev.target.hasAttribute('data-edit-comment-form')) {
+            handleInlineCommentEditSubmit(ev);
+          }
+        });
+      }
+      var relatedSectionEl = document.getElementById('relatedSection');
+      if (relatedSectionEl && !relatedSectionEl.dataset.rdBound) {
+        relatedSectionEl.dataset.rdBound = '1';
+        relatedSectionEl.addEventListener('click', function(ev) {
+          var target = ev.target;
+          if (!target || !target.closest) return;
+          var retryBtn = target.closest('[data-retry-related]');
+          if (retryBtn) {
+            ev.preventDefault();
+            renderRelatedRecipes(true);
+          }
+        });
+      }
+
       var rawId = getQueryParam('id');
       if (!rawId) {
         showNotFound();
@@ -99,7 +227,7 @@
         }
         var isApproved = currentRecipe.status === 'approved' || !currentRecipe.status;
         var currentUser = CookMateStorage.getCurrentUser();
-        var isAuthor = currentUser && (currentUser.id === currentRecipe.authorId);
+        var isAuthor = currentUser && (String(currentUser.id) === String(currentRecipe.authorId));
         var isAdmin = currentUser && (currentUser.role === 'admin');
         if (!isApproved && !isAuthor && !isAdmin) {
           showNotFound();
@@ -111,13 +239,18 @@
         renderRecipeDetail();
         renderRelatedRecipes();
         updateFavoriteButtonState();
+        if (String(commentsLoadedForRecipeId) !== String(currentRecipe.id)) {
+          loadRecipeComments(currentRecipe.id);
+        }
       };
 
       if (currentRecipe) {
         finishDetailBoot(currentRecipe);
         var isApprovedNow = currentRecipe.status === 'approved' || !currentRecipe.status;
         if (CookMateStorage.fetchRecipeDetail) {
-          CookMateStorage.fetchRecipeDetail(rawId, isApprovedNow, !isApprovedNow).then(function(fresh) {
+          var cuNow = CookMateStorage.getCurrentUser();
+          var includePrivateNow = (!isApprovedNow && cuNow && cuNow.role === 'admin');
+          CookMateStorage.fetchRecipeDetail(rawId, isApprovedNow, includePrivateNow).then(function(fresh) {
             if (fresh && fresh.id) finishDetailBoot(fresh);
           }).catch(function(){});
         }
@@ -136,6 +269,10 @@
     });
 
     function showNotFound() {
+      var relatedSection = document.getElementById('relatedSection');
+      var relatedGrid = document.getElementById('relatedGrid');
+      if (relatedSection) relatedSection.style.display = 'none';
+      if (relatedGrid) relatedGrid.innerHTML = '';
       var container = document.getElementById('recipeDetailContainer');
       container.innerHTML = CookMateUI.createEmptyState(
         'fa-circle-exclamation',
@@ -150,8 +287,14 @@
       var r = currentRecipe;
 
       var category = (CookMateStorage.getCategoryById && CookMateStorage.getCategoryById(r.categoryId))
-        || (typeof CATEGORIES !== 'undefined' ? CATEGORIES.find(function(c) { return c.id === r.categoryId; }) : null);
-      var author = CookMateStorage.getAllUsers().find(function(u) { return u.id === r.authorId; });
+        || (typeof CATEGORIES !== 'undefined' ? CATEGORIES.find(function(c) { return String(c.id) === String(r.categoryId); }) : null);
+      var author = CookMateStorage.getAllUsers().find(function(u) { return String(u.id) === String(r.authorId); });
+      var authorName = (r.author && r.author.name) || r.authorName || (author && author.name) || 'Đầu bếp CookMate';
+      var rawRating = Number(r.rating != null ? r.rating : 0);
+      if (!isFinite(rawRating) || rawRating < 0) rawRating = 0;
+      var ratingText = rawRating.toFixed(1);
+      var ratingCount = Number(r.ratingCount != null ? r.ratingCount : (r.reviewCount != null ? r.reviewCount : 0));
+      if (!isFinite(ratingCount) || ratingCount < 0) ratingCount = 0;
       var totalTime = (r.prepTime || 0) + (r.cookTime || 0);
 
       var statusNoticeHtml = '';
@@ -170,7 +313,7 @@
         <article class="detail-hero-card">
           <!-- Cột trái: Ảnh đại diện lớn sắc nét bo góc mềm mại -->
           <div class="detail-hero-media">
-            <img src="${escapeHtml(getImageUrl(r.image, getCategoryFallbackImage(r.categoryId)))}" alt="${escapeHtml(r.title)}" onerror="handleImageError(this, '${escapeHtml(String(r.categoryId || ''))}')">
+            <img src="${escapeHtml(getImageUrl(r.image, getCategoryFallbackImage(r.categoryId)))}" alt="${escapeHtml(r.title)}" data-category-id="${escapeHtml(String(r.categoryId || ''))}" data-img-fallback="${escapeHtml(String(r.categoryId || ''))}">
             <div class="detail-hero-badges">
               ${r.isFeatured ? '<span class="badge badge-primary"><i class="fa-solid fa-fire"></i> Nổi bật</span>' : ''}
               ${r.isNew ? '<span class="badge badge-success"><i class="fa-solid fa-clock"></i> Mới</span>' : ''}
@@ -192,17 +335,19 @@
             <!-- Mô tả ngắn -->
             <p class="detail-desc">${escapeHtml(r.description || '')}</p>
 
-            <!-- Dòng sao đánh giá nằm ngay dưới mô tả ngắn (Vấn đề A & B) -->
+            <!-- Dòng sao đánh giá nằm ngay dưới mô tả ngắn -->
             <div class="detail-rating-line">
-              <span class="rating-stars-wrap">${renderStars(r.rating || 4.8)}</span>
+              <span class="rating-stars-wrap" id="heroRatingStars">${renderStars(rawRating)}</span>
               <span class="rating-score-group">
-                <strong class="rating-score">${Number(r.rating || 4.8).toFixed(1)}</strong>
+                <strong class="rating-score" id="heroRatingScore">${ratingText}</strong>
                 <span class="rating-max">/5</span>
               </span>
               <span class="rating-dot">•</span>
+              <span class="rating-count" id="heroRatingCount">${ratingCount} đánh giá</span>
+              <span class="rating-dot">•</span>
               <span class="rating-count"><i class="fa-regular fa-eye"></i> ${formatNumber(r.views || 0)} lượt xem</span>
               <span class="rating-dot">•</span>
-              <span class="detail-author"><i class="fa-solid fa-user-pen"></i> ${author ? escapeHtml(author.name) : 'Đầu bếp CookMate'}</span>
+              <span class="detail-author"><i class="fa-solid fa-user-pen"></i> ${escapeHtml(authorName)}</span>
             </div>
 
             <!-- Lưới thẻ thông tin nhanh 6 ô -->
@@ -246,20 +391,20 @@
                 <i class="fa-solid fa-award"></i>
                 <div class="meta-content">
                   <span class="meta-label">Đánh giá</span>
-                  <span class="meta-val">${Number(r.rating || 4.8).toFixed(1)} / 5</span>
+                  <span class="meta-val" id="metaRatingValue">${ratingText} / 5 (${ratingCount} đánh giá)</span>
                 </div>
               </div>
             </div>
 
             <!-- Hàng nút hành động nhanh trên hero -->
             <div class="detail-hero-actions">
-              <button class="btn btn-primary btn-sm btn-favorite-toggle" id="heroFavBtn" onclick="toggleDetailFavorite()">
+              <button class="btn btn-primary btn-sm btn-favorite-toggle" id="heroFavBtn" data-detail-action="toggle-fav">
                 <i class="fa-regular fa-heart"></i> <span>Yêu thích</span>
               </button>
-              <button class="btn btn-ghost btn-sm" id="heroKitchenBtn" onclick="toggleKitchenMode()" title="Bật chữ lớn dễ nhìn khi đang đứng nấu ăn">
+              <button class="btn btn-ghost btn-sm" id="heroKitchenBtn" data-detail-action="toggle-kitchen" title="Bật chữ lớn dễ nhìn khi đang đứng nấu ăn">
                 <i class="fa-solid fa-mobile-screen-button"></i> <span>Chế độ Đứng bếp</span>
               </button>
-              <button class="btn btn-ghost btn-sm" onclick="shareRecipe()" title="Sao chép liên kết công thức">
+              <button class="btn btn-ghost btn-sm" data-detail-action="share" title="Sao chép liên kết công thức">
                 <i class="fa-solid fa-share-nodes"></i> <span>Chia sẻ</span>
               </button>
             </div>
@@ -282,11 +427,11 @@
               <div class="servings-control" role="group" aria-label="Điều chỉnh khẩu phần ăn">
                 <span class="servings-control-label">Khẩu phần:</span>
                 <div class="servings-stepper">
-                  <button type="button" class="stepper-btn" onclick="adjustServings(-1)" title="Giảm 1 người" aria-label="Giảm khẩu phần">
+                  <button type="button" class="stepper-btn" data-servings-delta="-1" title="Giảm 1 người" aria-label="Giảm khẩu phần">
                     <i class="fa-solid fa-minus"></i>
                   </button>
                   <span class="servings-number" id="servingsDisplay">${currentServings}</span>
-                  <button type="button" class="stepper-btn" onclick="adjustServings(1)" title="Tăng 1 người" aria-label="Tăng khẩu phần">
+                  <button type="button" class="stepper-btn" data-servings-delta="1" title="Tăng 1 người" aria-label="Tăng khẩu phần">
                     <i class="fa-solid fa-plus"></i>
                   </button>
                 </div>
@@ -321,7 +466,7 @@
           </section>
         </div>
 
-        <!-- 3. CÁC BƯỚC CHẾ BIẾN (Timeline trực quan) -->
+        <!-- 3. CÁC BƯỚC CHẾ BIẾN (Timeline trực quan + Đánh dấu hoàn thành) -->
         <section class="detail-steps-card">
           <div class="card-header-flex">
             <div class="card-header-title">
@@ -329,6 +474,9 @@
                 <i class="fa-solid fa-list-ol text-primary"></i> Các bước chế biến chi tiết
               </h3>
               <span class="card-subtitle">Thực hiện tuần tự theo ${(r.steps || []).length} bước sau đây</span>
+            </div>
+            <div class="steps-progress-pill" id="stepsProgressPill" style="font-size:0.82rem;font-weight:700;padding:6px 12px;border-radius:999px;background:#FFF7ED;color:#C2410C;border:1px solid #FED7AA;">
+              Đã hoàn thành <span id="completedStepsCount">0</span>/${(r.steps || []).length} bước
             </div>
           </div>
 
@@ -342,13 +490,20 @@
               var stepDesc = typeof s === 'string' ? s : (s.description || s.instruction || '');
               var stepMins = typeof s === 'object' ? Number(s.time || s.duration || s.duration_mins || 0) : 0;
               var stepTip = typeof s === 'object' ? String(s.tip || s.tip_note || '').trim() : '';
+              var isDone = isStepCompleted(r.id, stepNum);
               return `
-                <div class="step-timeline-item">
-                  <div class="step-badge">${stepNum}</div>
+                <div class="step-timeline-item ${isDone ? 'step-completed' : ''}" id="step-item-${stepNum}" data-step-num="${stepNum}" style="${isDone ? 'opacity:0.78;background:#F0FDF4;border-radius:12px;' : ''}">
+                  <div class="step-badge" style="${isDone ? 'background:#16A34A;color:#fff;' : ''}">${isDone ? '<i class="fa-solid fa-check"></i>' : stepNum}</div>
                   <div class="step-content">
-                    <div class="step-header-row">
-                      <h4 class="step-title">${escapeHtml(displayTitle)}</h4>
-                      ${stepMins > 0 ? `<span class="step-duration-badge">⏱️ ${stepMins} phút</span>` : ''}
+                    <div class="step-header-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                      <h4 class="step-title" style="${isDone ? 'text-decoration:line-through;color:#166534;' : ''}">${escapeHtml(displayTitle)}</h4>
+                      <div style="display:flex;align-items:center;gap:8px;">
+                        ${stepMins > 0 ? `<span class="step-duration-badge">⏱️ ${stepMins} phút</span>` : ''}
+                        <button type="button" class="btn btn-sm ${isDone ? 'btn-success' : 'btn-outline'} step-check-btn" data-check-step="${stepNum}" aria-pressed="${isDone ? 'true' : 'false'}">
+                          <i class="fa-solid ${isDone ? 'fa-circle-check' : 'fa-check'}"></i>
+                          <span>${isDone ? 'Đã xong' : 'Hoàn thành'}</span>
+                        </button>
+                      </div>
                     </div>
                     <p class="step-text">${escapeHtml(stepDesc)}</p>
                     ${stepTip ? `<div class="step-tip-box"><strong>💡 Bí quyết Đầu bếp:</strong> <span>${escapeHtml(stepTip)}</span></div>` : ''}
@@ -359,7 +514,10 @@
           </div>
         </section>
 
-        <!-- 4. BÌNH LUẬN & HỎI ĐÁP -->
+        <!-- 4. ĐÁNH GIÁ CÔNG THỨC -->
+        <section class="detail-rating-card" id="recipeRatingSection"></section>
+
+        <!-- 5. BÌNH LUẬN & HỎI ĐÁP -->
         <section class="detail-comments-card" id="commentsSection">
           <div class="card-header-flex">
             <div class="card-header-title">
@@ -375,7 +533,11 @@
             <!-- Rendered by JS based on login state -->
           </div>
 
-          <!-- Danh sách bình luận -->
+          <!-- Phản hồi gửi bình luận / Bình luận của người dùng theo trạng thái kiểm duyệt -->
+          <div id="commentSubmitNotice" style="display:none; margin-bottom:16px;"></div>
+          <div class="my-comments-status-box" id="myPendingCommentsBox" style="display:none;"></div>
+
+          <!-- Danh sách bình luận công khai (chỉ APPROVED) -->
           <div class="comments-list" id="commentsList">
             <!-- Populated by JS -->
           </div>
@@ -383,9 +545,229 @@
       `;
 
       container.innerHTML = html;
+      updateCompletedStepsCounter();
+      renderRatingSection();
       renderComments();
       renderCommentForm();
       updateFavoriteButtonState();
+    }
+
+    function _getCompletedStepsMap(recipeId) {
+      try {
+        var raw = sessionStorage.getItem('cookmate_done_steps_' + recipeId);
+        return raw ? JSON.parse(raw) : {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function isStepCompleted(recipeId, stepNum) {
+      var map = _getCompletedStepsMap(recipeId);
+      return Boolean(map && map[String(stepNum)]);
+    }
+
+    function updateCompletedStepsCounter() {
+      if (!currentRecipe) return;
+      var total = (currentRecipe.steps || []).length;
+      var map = _getCompletedStepsMap(currentRecipe.id);
+      var done = 0;
+      for (var i = 0; i < total; i++) {
+        var sNum = (currentRecipe.steps[i] && currentRecipe.steps[i].step) || (i + 1);
+        if (map[String(sNum)]) done++;
+      }
+      var el = document.getElementById('completedStepsCount');
+      if (el) el.textContent = String(done);
+    }
+
+    window.toggleStepCompleted = function(stepNum) {
+      if (!currentRecipe) return;
+      var map = _getCompletedStepsMap(currentRecipe.id);
+      var key = String(stepNum);
+      map[key] = !map[key];
+      try {
+        sessionStorage.setItem('cookmate_done_steps_' + currentRecipe.id, JSON.stringify(map));
+      } catch (e) {}
+      renderRecipeDetail();
+    };
+
+    function updateHeroAndMetaRating(recipe) {
+      var rawRating = Number(recipe && recipe.rating != null ? recipe.rating : 0);
+      if (!isFinite(rawRating) || rawRating < 0) rawRating = 0;
+      var ratingText = rawRating.toFixed(1);
+      var ratingCount = Number(recipe && recipe.ratingCount != null ? recipe.ratingCount : (recipe && recipe.reviewCount != null ? recipe.reviewCount : 0));
+      if (!isFinite(ratingCount) || ratingCount < 0) ratingCount = 0;
+
+      var heroStars = document.getElementById('heroRatingStars');
+      var heroScore = document.getElementById('heroRatingScore');
+      var heroCount = document.getElementById('heroRatingCount');
+      var metaRating = document.getElementById('metaRatingValue');
+      if (heroStars) heroStars.innerHTML = renderStars(rawRating);
+      if (heroScore) heroScore.textContent = ratingText;
+      if (heroCount) heroCount.textContent = ratingCount + ' đánh giá';
+      if (metaRating) metaRating.textContent = ratingText + ' / 5 (' + ratingCount + ' đánh giá)';
+    }
+
+    function renderRatingSection() {
+      var section = document.getElementById('recipeRatingSection');
+      if (!section || !currentRecipe) return;
+
+      var r = currentRecipe;
+      var rawRating = Number(r.rating != null ? r.rating : 0);
+      if (!isFinite(rawRating) || rawRating < 0) rawRating = 0;
+      var ratingText = rawRating.toFixed(1);
+      var ratingCount = Number(r.ratingCount != null ? r.ratingCount : (r.reviewCount != null ? r.reviewCount : 0));
+      if (!isFinite(ratingCount) || ratingCount < 0) ratingCount = 0;
+
+      var user = CookMateStorage.getCurrentUser();
+      var isApproved = r.status === 'approved' || !r.status;
+      var isAuthor = Boolean(user && r.authorId != null && String(user.id) === String(r.authorId));
+      var userRating = r.userRating != null ? Number(r.userRating) : null;
+      if (userRating != null && (!isFinite(userRating) || userRating < 1 || userRating > 5)) userRating = null;
+
+      selectedRatingStar = userRating || 0;
+
+      var countLabel = ratingCount > 0 ? (ratingCount + ' lượt đánh giá') : 'Chưa có lượt đánh giá nào';
+      var actionHtml = '';
+
+      if (!isApproved) {
+        actionHtml = `
+          <div class="rating-state-notice rating-state-notice--warning">
+            <span><i class="fa-solid fa-clock"></i> Công thức chưa được duyệt công khai nên hiện chưa thể đánh giá.</span>
+          </div>
+        `;
+      } else if (!user) {
+        var loginRedirect = 'auth/login.html?redirect=' + encodeURIComponent('pages/recipe-detail.html?id=' + r.id);
+        actionHtml = `
+          <div class="rating-state-notice rating-state-notice--info">
+            <span><i class="fa-solid fa-circle-info"></i> Đăng nhập để đánh giá công thức này</span>
+            <a href="${loginRedirect}" class="btn btn-primary btn-sm">
+              <i class="fa-solid fa-right-to-bracket"></i> Đăng nhập ngay
+            </a>
+          </div>
+        `;
+      } else if (isAuthor) {
+        actionHtml = `
+          <div class="rating-state-notice rating-state-notice--muted">
+            <span><i class="fa-solid fa-user-shield"></i> Bạn là tác giả của công thức này nên không thể tự đánh giá.</span>
+          </div>
+        `;
+      } else {
+        var starsPickerHtml = '';
+        for (var s = 1; s <= 5; s++) {
+          var activeCls = selectedRatingStar >= s ? 'is-active' : '';
+          var iconCls = selectedRatingStar >= s ? 'fa-solid' : 'fa-regular';
+          starsPickerHtml += '<button type="button" class="rate-star-btn ' + activeCls + '" data-rate-star="' + s + '" aria-label="Đánh giá ' + s + ' sao" aria-pressed="' + (selectedRatingStar >= s ? 'true' : 'false') + '"><i class="' + iconCls + ' fa-star"></i></button>';
+        }
+        var hintText = userRating
+          ? ('Đánh giá hiện tại của bạn: ' + userRating + ' sao (có thể chọn lại để cập nhật)')
+          : 'Chọn từ 1 đến 5 sao cho công thức này';
+        var submitText = userRating ? 'Cập nhật đánh giá' : 'Gửi đánh giá';
+        actionHtml = `
+          <div class="rating-picker-form">
+            <p class="rating-picker-label">${userRating ? 'Cập nhật đánh giá của bạn' : 'Đánh giá của bạn'}</p>
+            <div class="rate-stars-picker" id="rateStarsPicker" role="group" aria-label="Chọn số sao đánh giá">
+              ${starsPickerHtml}
+            </div>
+            <div class="rating-picker-meta">
+              <span class="rating-picker-hint" id="ratingPickerHint">${hintText}</span>
+              <button type="button" class="btn btn-primary btn-sm" id="submitRatingBtn">
+                <i class="fa-solid fa-star"></i> <span>${submitText}</span>
+              </button>
+            </div>
+          </div>
+        `;
+      }
+
+      section.innerHTML = `
+        <div class="card-header-flex">
+          <div class="card-header-title">
+            <h3>
+              <i class="fa-solid fa-star text-primary"></i> Đánh giá công thức
+            </h3>
+            <span class="card-subtitle">Điểm trung bình được tính từ tất cả lượt đánh giá của thành viên</span>
+          </div>
+        </div>
+        <div class="rating-panel-body">
+          <div class="rating-summary-box">
+            <div class="rating-summary-score">
+              <strong>${ratingText}</strong>
+              <span>/ 5</span>
+            </div>
+            <div class="rating-summary-stars">${renderStars(rawRating)}</div>
+            <p class="rating-summary-count">${countLabel}</p>
+          </div>
+          <div class="rating-action-box">
+            ${actionHtml}
+          </div>
+        </div>
+      `;
+
+      var starBtns = section.querySelectorAll('[data-rate-star]');
+      var hintEl = section.querySelector('#ratingPickerHint');
+      var submitBtn = section.querySelector('#submitRatingBtn');
+
+      var paintStars = function (limit, hoverMode) {
+        starBtns.forEach(function (btn) {
+          var val = Number(btn.getAttribute('data-rate-star'));
+          var icon = btn.querySelector('i');
+          var active = val <= selectedRatingStar;
+          var hovered = hoverMode && val <= limit;
+          btn.classList.toggle('is-active', active);
+          btn.classList.toggle('is-hover', hovered);
+          btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+          if (icon) {
+            icon.className = (active || hovered) ? 'fa-solid fa-star' : 'fa-regular fa-star';
+          }
+        });
+      };
+
+      starBtns.forEach(function (btn) {
+        var val = Number(btn.getAttribute('data-rate-star'));
+        btn.addEventListener('mouseenter', function () {
+          paintStars(val, true);
+        });
+        btn.addEventListener('mouseleave', function () {
+          paintStars(0, false);
+        });
+        btn.addEventListener('click', function () {
+          selectedRatingStar = val;
+          paintStars(0, false);
+          if (hintEl) {
+            hintEl.textContent = 'Bạn đã chọn ' + val + ' sao';
+          }
+        });
+      });
+
+      if (submitBtn) {
+        submitBtn.addEventListener('click', function () {
+          if (!selectedRatingStar || selectedRatingStar < 1 || selectedRatingStar > 5) {
+            if (typeof CookMateUI !== 'undefined') CookMateUI.showToast('Vui lòng chọn số sao từ 1 đến 5.', 'warning');
+            return;
+          }
+          var originalHtml = submitBtn.innerHTML;
+          submitBtn.disabled = true;
+          submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang gửi...</span>';
+
+          CookMateStorage.rateRecipe(r.id, selectedRatingStar).then(function (res) {
+            currentRecipe.rating = Number(res.rating != null ? res.rating : 0);
+            currentRecipe.reviewCount = Number(res.reviewCount != null ? res.reviewCount : (res.ratingCount != null ? res.ratingCount : 0));
+            currentRecipe.ratingCount = Number(res.ratingCount != null ? res.ratingCount : currentRecipe.reviewCount);
+            currentRecipe.userRating = res.userRating != null ? Number(res.userRating) : selectedRatingStar;
+
+            updateHeroAndMetaRating(currentRecipe);
+            renderRatingSection();
+            if (typeof CookMateUI !== 'undefined') {
+              CookMateUI.showToast((res && res.message) || 'Đã gửi đánh giá thành công!', 'success');
+            }
+          }).catch(function (err) {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML = originalHtml;
+            if (typeof CookMateUI !== 'undefined') {
+              CookMateUI.showToast((err && err.message) || 'Không thể gửi đánh giá.', 'error');
+            }
+          });
+        });
+      }
     }
 
     function hasFiniteNutritionVal(val) {
@@ -689,7 +1071,50 @@
       }
     }
 
-    // Bình luận (UC14)
+    // Bình luận (UC14 - 2-Layer Moderation UI)
+    function getCommentStatusInfo(c) {
+      var st = String((c && c.status) || 'PENDING_REVIEW').toUpperCase();
+      var fb = COMMENT_STATUS_FALLBACK[st] || COMMENT_STATUS_FALLBACK.PENDING_REVIEW;
+      return {
+        status: st,
+        label: (c && c.userStatusLabel) || fb.label,
+        message: (c && c.userStatusMessage) || fb.message,
+        tone: (c && c.userStatusTone) || fb.tone,
+        canEdit: (c && typeof c.canEdit === 'boolean') ? c.canEdit : fb.canEdit,
+        moderationNote: (c && c.moderationNote) || ''
+      };
+    }
+
+    function loadRecipeComments(recipeId) {
+      if (!recipeId) return Promise.resolve();
+      commentsLoadedForRecipeId = recipeId;
+      if (!CookMateStorage || typeof CookMateStorage.fetchRecipeComments !== 'function') {
+        loadedPublicComments = (currentRecipe && Array.isArray(currentRecipe.comments)) ? currentRecipe.comments.slice() : [];
+        loadedMyComments = [];
+        renderComments();
+        return Promise.resolve();
+      }
+      commentsLoading = true;
+      return CookMateStorage.fetchRecipeComments(recipeId).then(function(res) {
+        if (!currentRecipe || String(currentRecipe.id) !== String(recipeId)) return;
+        loadedPublicComments = (res && Array.isArray(res.comments)) ? res.comments : [];
+        loadedMyComments = (res && Array.isArray(res.myComments)) ? res.myComments : [];
+        commentsLoading = false;
+        renderComments();
+      }).catch(function() {
+        commentsLoading = false;
+        if (!currentRecipe || String(currentRecipe.id) !== String(recipeId)) return;
+        if (CookMateStorage.isBackendOnline && !CookMateStorage.isBackendOnline() && Array.isArray(currentRecipe.comments)) {
+          loadedPublicComments = currentRecipe.comments.filter(function(c) {
+            return !c.status || String(c.status).toUpperCase() === 'APPROVED';
+          });
+        } else {
+          loadedPublicComments = CookMateStorage.getCommentsForRecipe ? CookMateStorage.getCommentsForRecipe(recipeId) : [];
+        }
+        renderComments();
+      });
+    }
+
     function renderCommentForm() {
       var wrapper = document.getElementById('commentFormWrapper');
       if (!wrapper) return;
@@ -709,20 +1134,21 @@
         `;
       } else {
         wrapper.innerHTML = `
-          <form class="comment-form" id="commentForm" onsubmit="handleCommentSubmit(event)">
+          <form class="comment-form" id="commentForm">
             <div class="comment-form-user">
-              <div class="comment-avatar">${user.name.charAt(0).toUpperCase()}</div>
+              <div class="comment-avatar">${escapeHtml(user.name ? user.name.charAt(0).toUpperCase() : 'U')}</div>
               <div>
                 <strong>${escapeHtml(user.name)}</strong>
                 <span class="text-xs text-secondary" style="display: block;">Chia sẻ cảm nhận về món ăn</span>
               </div>
             </div>
             <div class="form-group" style="margin-top: 12px;">
-              <textarea id="commentInput" class="form-textarea" rows="3" placeholder="Món này bạn nấu thế nào? Hãy chia sẻ bí quyết hoặc đặt câu hỏi nhé..." required></textarea>
+              <textarea id="commentInput" class="form-textarea" rows="3" maxlength="2000" placeholder="Món này bạn nấu thế nào? Hãy chia sẻ bí quyết hoặc đặt câu hỏi nhé..." required></textarea>
             </div>
-            <div style="text-align: right; margin-top: 10px;">
-              <button type="submit" class="btn btn-primary btn-sm">
-                <i class="fa-solid fa-paper-plane"></i> Gửi bình luận
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px;">
+              <span class="text-xs text-secondary"><i class="fa-solid fa-shield-halved text-primary"></i> Bình luận mới sẽ được kiểm duyệt trước khi hiển thị công khai.</span>
+              <button type="submit" class="btn btn-primary btn-sm" id="commentSubmitBtn">
+                <i class="fa-solid fa-paper-plane"></i> <span>Gửi bình luận</span>
               </button>
             </div>
           </form>
@@ -730,53 +1156,160 @@
       }
     }
 
+    function renderInlineEditFormHtml(c, isApprovedComment) {
+      var noticeText = isApprovedComment
+        ? 'Lưu ý: Bình luận này đang hiển thị công khai. Sau khi lưu chỉnh sửa, nội dung mới sẽ quay lại hàng chờ kiểm duyệt và tạm ẩn cho tới khi được Quản trị viên duyệt lại.'
+        : 'Sau khi lưu chỉnh sửa, bình luận sẽ được kiểm tra lại tự động trước khi Quản trị viên duyệt.';
+      return `
+        <form class="comment-inline-edit-form" data-edit-comment-form="${c.id}">
+          <label class="form-label text-xs" for="inlineEditCommentInput-${c.id}">Chỉnh sửa nội dung bình luận</label>
+          <textarea id="inlineEditCommentInput-${c.id}" class="form-textarea" rows="3" maxlength="2000" required>${escapeHtml(c.content || c.comment || '')}</textarea>
+          <div class="comment-inline-edit-hint">
+            <i class="fa-solid fa-circle-info"></i> ${escapeHtml(noticeText)}
+          </div>
+          <div class="comment-inline-edit-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-cancel-edit-comment="1">Hủy</button>
+            <button type="submit" class="btn btn-primary btn-sm">
+              <i class="fa-solid fa-floppy-disk"></i> Lưu chỉnh sửa
+            </button>
+          </div>
+        </form>
+      `;
+    }
+
+    function renderMyPendingCommentsBox() {
+      var box = document.getElementById('myPendingCommentsBox');
+      if (!box) return;
+
+      var user = CookMateStorage.getCurrentUser();
+      if (!user) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+
+      var nonApproved = (loadedMyComments || []).filter(function(c) {
+        return String(c.status || '').toUpperCase() !== 'APPROVED';
+      });
+
+      if (nonApproved.length === 0) {
+        box.style.display = 'none';
+        box.innerHTML = '';
+        return;
+      }
+
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div class="my-comments-status-box__header">
+          <h4 class="my-comments-status-box__title">
+            <i class="fa-solid fa-user-clock text-primary"></i>
+            Bình luận của bạn đang xử lý / chưa công khai (${nonApproved.length})
+          </h4>
+          <span class="text-xs text-secondary">Chỉ bạn nhìn thấy mục này</span>
+        </div>
+        <div class="my-comments-status-list">
+          ${nonApproved.map(function(c) {
+            var info = getCommentStatusInfo(c);
+            var isEditing = editingCommentId !== null && String(editingCommentId) === String(c.id);
+            var textContent = c.content || c.comment || '';
+            return `
+              <div class="my-comment-status-item" id="my-comment-${c.id}">
+                <div class="my-comment-status-item__top">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="comment-mod-badge comment-mod-badge--${escapeHtml(info.tone)}">${escapeHtml(info.label)}</span>
+                    <span class="comment-date"><i class="fa-regular fa-clock"></i> ${timeAgo(c.createdAt || c.date)}</span>
+                    ${c.isEdited ? '<span class="text-xs text-secondary">(Đã chỉnh sửa)</span>' : ''}
+                  </div>
+                  <div class="my-comment-status-item__actions">
+                    ${info.canEdit ? `
+                      <button type="button" class="btn btn-ghost btn-sm text-primary text-xs" data-edit-comment-id="${c.id}" title="Chỉnh sửa bình luận">
+                        <i class="fa-solid fa-pen-to-square"></i> Chỉnh sửa
+                      </button>
+                    ` : ''}
+                    <button type="button" class="btn btn-ghost btn-sm text-danger text-xs" data-delete-comment-id="${c.id}" title="Xóa bình luận">
+                      <i class="fa-solid fa-trash"></i> Xóa
+                    </button>
+                  </div>
+                </div>
+                <p class="comment-text">${escapeHtml(textContent)}</p>
+                <div class="comment-mod-notice comment-mod-notice--${escapeHtml(info.tone)}">
+                  <i class="fa-solid fa-circle-info"></i> ${escapeHtml(info.message)}
+                  ${info.moderationNote ? `<div class="mt-1"><strong>Ghi chú từ Quản trị viên:</strong> ${escapeHtml(info.moderationNote)}</div>` : ''}
+                </div>
+                ${isEditing ? renderInlineEditFormHtml(c, false) : ''}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
     function renderComments() {
       var list = document.getElementById('commentsList');
       var countEl = document.getElementById('commentCount');
+      var noticeEl = document.getElementById('commentSubmitNotice');
       if (!list || !currentRecipe) return;
 
-      var deletedCommentIds = CookMateStorage.getDeletedCommentIds ? CookMateStorage.getDeletedCommentIds() : [];
-      var staticComments = (currentRecipe.comments || []).filter(function(c) {
-        return !deletedCommentIds.some(function(delId) { return delId == c.id; });
-      }).map(function(c) {
-        return Object.assign({}, c, {
-          recipeId: currentRecipe.id,
-          isStatic: true,
-          content: c.content || c.comment || '',
-          createdAt: c.createdAt || c.date || ''
-        });
+      if (noticeEl) {
+        if (lastCommentFeedback) {
+          noticeEl.style.display = 'block';
+          noticeEl.innerHTML =
+            '<div class="comment-mod-notice comment-mod-notice--' + escapeHtml(lastCommentFeedback.tone || 'info') + '">' +
+              '<strong><i class="fa-solid fa-shield-halved"></i> ' + escapeHtml(lastCommentFeedback.label || 'Thông báo kiểm duyệt') + ':</strong> ' +
+              escapeHtml(lastCommentFeedback.message || '') +
+            '</div>';
+        } else {
+          noticeEl.style.display = 'none';
+          noticeEl.innerHTML = '';
+        }
+      }
+
+      renderMyPendingCommentsBox();
+
+      var all = (loadedPublicComments || []).filter(function(c) {
+        return c && (!c.status || String(c.status).toUpperCase() === 'APPROVED');
       });
-      var userComments = CookMateStorage.getCommentsForRecipe(currentRecipe.id);
-      var all = staticComments.concat(userComments);
 
       if (countEl) countEl.textContent = all.length;
 
       if (all.length === 0) {
-        list.innerHTML = '<p class="text-secondary text-center py-6">Chưa có bình luận nào. Hãy là người đầu tiên chia sẻ cảm nhận nhé!</p>';
+        list.innerHTML = '<p class="text-secondary text-center py-6">Chưa có bình luận công khai nào. Hãy là người đầu tiên chia sẻ cảm nhận nhé!</p>';
         return;
       }
 
       var currentUser = CookMateStorage.getCurrentUser();
 
       list.innerHTML = all.map(function(c) {
-        var isOwner = currentUser && (currentUser.id === c.userId || currentUser.role === 'admin');
+        var isOwner = currentUser && String(currentUser.id) === String(c.userId);
+        var isAdmin = currentUser && currentUser.role === 'admin';
+        var canDelete = Boolean(isOwner || isAdmin);
+        var isEditing = editingCommentId !== null && String(editingCommentId) === String(c.id);
         var dateFormatted = timeAgo(c.createdAt || c.date);
         var textContent = c.content || c.comment || '';
 
         return `
           <div class="comment-item" id="comment-${c.id}">
-            <div class="comment-avatar">${(c.userName || 'U').charAt(0).toUpperCase()}</div>
+            <div class="comment-avatar">${escapeHtml((c.userName || 'U').charAt(0).toUpperCase())}</div>
             <div class="comment-content">
               <div class="comment-meta">
                 <span class="comment-author">${escapeHtml(c.userName || 'Người dùng')}</span>
                 <span class="comment-date"><i class="fa-regular fa-clock"></i> ${dateFormatted}</span>
-                ${isOwner ? `
-                  <button class="btn-link text-danger text-xs ml-auto" onclick="deleteUserComment(${c.id})" title="Xóa bình luận">
-                    <i class="fa-solid fa-trash"></i> Xóa
-                  </button>
-                ` : ''}
+                ${c.isEdited ? '<span class="text-xs text-secondary">(Đã chỉnh sửa)</span>' : ''}
+                <div class="ml-auto flex items-center gap-2">
+                  ${isOwner ? `
+                    <button type="button" class="btn-link text-primary text-xs" data-edit-comment-id="${c.id}" title="Chỉnh sửa bình luận (sẽ cần duyệt lại)">
+                      <i class="fa-solid fa-pen-to-square"></i> Chỉnh sửa
+                    </button>
+                  ` : ''}
+                  ${canDelete ? `
+                    <button type="button" class="btn-link text-danger text-xs" data-delete-comment-id="${c.id}" title="Xóa bình luận">
+                      <i class="fa-solid fa-trash"></i> Xóa
+                    </button>
+                  ` : ''}
+                </div>
               </div>
               <p class="comment-text">${escapeHtml(textContent)}</p>
+              ${isEditing ? renderInlineEditFormHtml(c, true) : ''}
             </div>
           </div>
         `;
@@ -786,49 +1319,169 @@
     function handleCommentSubmit(e) {
       e.preventDefault();
       var input = document.getElementById('commentInput');
-      if (!input) return;
+      var submitBtn = document.getElementById('commentSubmitBtn');
+      if (!input || !currentRecipe) return;
       var content = input.value.trim();
       if (!content) {
         CookMateUI.showToast('Vui lòng nhập nội dung bình luận', 'warning');
         return;
       }
 
-      CookMateStorage.addComment(currentRecipe.id, content).then(function () {
+      var origBtnHtml = submitBtn ? submitBtn.innerHTML : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> <span>Đang gửi & kiểm duyệt...</span>';
+      }
+
+      CookMateStorage.addComment(currentRecipe.id, content).then(function (res) {
         input.value = '';
-        CookMateUI.showToast('Gửi bình luận thành công!', 'success');
-        renderComments();
-      }).catch(function(error){CookMateUI.showToast(error.message||'Có lỗi xảy ra khi gửi bình luận.','error');});
+        var info = getCommentStatusInfo(res);
+        lastCommentFeedback = {
+          label: info.label,
+          message: (res && res.message) || info.message,
+          tone: info.tone
+        };
+        var toastType = info.tone === 'danger' ? 'warning' : (info.tone === 'warning' ? 'info' : 'success');
+        CookMateUI.showToast(lastCommentFeedback.message, toastType, 5000);
+        return loadRecipeComments(currentRecipe.id);
+      }).catch(function(error) {
+        CookMateUI.showToast((error && error.message) || 'Có lỗi xảy ra khi gửi bình luận.', 'error');
+      }).finally(function() {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = origBtnHtml;
+        }
+      });
+    }
+
+    function handleInlineCommentEditSubmit(e) {
+      e.preventDefault();
+      if (!currentRecipe) return;
+      var form = e.target;
+      var cid = Number(form.getAttribute('data-edit-comment-form'));
+      var textarea = form.querySelector('textarea');
+      var submitBtn = form.querySelector('button[type="submit"]');
+      var content = textarea ? textarea.value.trim() : '';
+      if (!content) {
+        CookMateUI.showToast('Nội dung bình luận không được để trống.', 'warning');
+        return;
+      }
+      var origHtml = submitBtn ? submitBtn.innerHTML : '';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang lưu...';
+      }
+      CookMateStorage.updateComment(cid, content, currentRecipe.id).then(function(res) {
+        editingCommentId = null;
+        var info = getCommentStatusInfo(res);
+        lastCommentFeedback = {
+          label: info.label,
+          message: (res && res.message) || info.message,
+          tone: info.tone
+        };
+        CookMateUI.showToast(lastCommentFeedback.message, info.tone === 'danger' ? 'warning' : 'info', 5000);
+        return loadRecipeComments(currentRecipe.id);
+      }).catch(function(error) {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = origHtml;
+        }
+        CookMateUI.showToast((error && error.message) || 'Không thể cập nhật bình luận.', 'error');
+      });
     }
 
     function deleteUserComment(id) {
       CookMateUI.showConfirm('Bạn có chắc muốn xóa bình luận này?', function() {
-        CookMateStorage.deleteComment(id).then(function(){CookMateUI.showToast('Đã xóa bình luận','info');renderComments();})
-          .catch(function(error){CookMateUI.showToast(error.message||'Không thể xóa bình luận.','error');});
+        CookMateStorage.deleteComment(id).then(function(){
+          if (String(editingCommentId) === String(id)) editingCommentId = null;
+          CookMateUI.showToast('Đã xóa bình luận', 'info');
+          return loadRecipeComments(currentRecipe.id);
+        }).catch(function(error){
+          CookMateUI.showToast((error && error.message) || 'Không thể xóa bình luận.', 'error');
+        });
       });
     }
 
-    // Công thức liên quan (Cùng danh mục)
-    function renderRelatedRecipes() {
+    // Công thức liên quan (Backend Multi-Criteria Recommendation API)
+    function renderRelatedRecipes(forceRetry) {
       var grid = document.getElementById('relatedGrid');
       var section = document.getElementById('relatedSection');
-      if (!grid || !currentRecipe) return;
+      if (!grid || !section) return;
 
-      var all = CookMateStorage.getAllRecipes();
-      var related = all.filter(function(r) {
-        return r.categoryId === currentRecipe.categoryId && r.id !== currentRecipe.id;
-      }).slice(0, 3);
-
-      if (related.length === 0) {
-        // Fallback: Lấy 3 món khác bất kỳ
-        related = all.filter(function(r) { return r.id !== currentRecipe.id; }).slice(0, 3);
+      if (!currentRecipe || !currentRecipe.id) {
+        section.style.display = 'none';
+        grid.innerHTML = '';
+        return;
       }
 
-      if (related.length > 0) {
-        section.style.display = 'block';
-        grid.innerHTML = related.map(function(r) {
-          return CookMateUI.createRecipeCard(r);
-        }).join('');
+      var isApproved = !currentRecipe.status || String(currentRecipe.status).toLowerCase() === 'approved';
+      if (!isApproved) {
+        section.style.display = 'none';
+        grid.innerHTML = '';
+        return;
       }
+
+      if (typeof CookMateStorage === 'undefined' || typeof CookMateStorage.fetchRelatedRecipes !== 'function') {
+        section.style.display = 'none';
+        grid.innerHTML = '';
+        return;
+      }
+
+      var targetId = currentRecipe.id;
+      var targetKey = String(targetId);
+
+      if (
+        !forceRetry &&
+        (String(relatedAttemptedForRecipeId) === targetKey ||
+          String(relatedLoadedForRecipeId) === targetKey ||
+          String(relatedLoadingForRecipeId) === targetKey)
+      ) {
+        return;
+      }
+
+      if (forceRetry && String(relatedLoadingForRecipeId) === targetKey) {
+        return;
+      }
+
+      relatedAttemptedForRecipeId = targetId;
+      relatedLoadingForRecipeId = targetId;
+      section.style.display = 'block';
+      grid.innerHTML = CookMateUI.createSkeletonCards(4);
+
+      CookMateStorage.fetchRelatedRecipes(targetId, 4)
+        .then(function(data) {
+          if (!currentRecipe || String(currentRecipe.id) !== targetKey) return;
+          relatedLoadedForRecipeId = targetId;
+          var recipes = (data && Array.isArray(data.recipes)) ? data.recipes.slice(0, 4) : [];
+          if (recipes.length > 0) {
+            grid.innerHTML = recipes.map(function(r) {
+              return CookMateUI.createRecipeCard(r, { showReasons: true });
+            }).join('');
+          } else {
+            grid.innerHTML = CookMateUI.createEmptyState(
+              'fa-utensils',
+              'Chưa có gợi ý món tương tự phù hợp',
+              'CookMate chưa tìm thấy công thức nào đủ độ tương đồng cho món ăn này.',
+              ''
+            );
+          }
+        })
+        .catch(function() {
+          if (!currentRecipe || String(currentRecipe.id) !== targetKey) return;
+          grid.innerHTML =
+            '<div class="related-error-state" role="status">' +
+              '<div class="related-error-state__icon"><i class="fa-solid fa-triangle-exclamation"></i></div>' +
+              '<p class="related-error-state__message">Không thể tải danh sách món ăn tương tự lúc này. Vui lòng thử lại.</p>' +
+              '<button type="button" class="btn btn-secondary btn-sm" data-retry-related="1">' +
+                '<i class="fa-solid fa-rotate-right"></i> Thử lại' +
+              '</button>' +
+            '</div>';
+        })
+        .finally(function() {
+          if (String(relatedLoadingForRecipeId) === targetKey) {
+            relatedLoadingForRecipeId = null;
+          }
+        });
     }
   </script>
 </body>

@@ -113,12 +113,89 @@
     return Array.prototype.slice.call(ctx.listEl.querySelectorAll('.ingredient-row'));
   }
 
+  function friendlyDataSource(raw) {
+    var s = String(raw || '').trim();
+    if (!s) return '';
+    if (/^cookmate\s+seeded\s+database$/i.test(s)) return 'Hệ thống CookMate';
+    return s;
+  }
+
+  function getLocalSuggestions(query, limit) {
+    var maxItems = limit || 10;
+    if (typeof CookMateStorage === 'undefined' || typeof CookMateStorage.getAllIngredients !== 'function') {
+      return [];
+    }
+    var all = CookMateStorage.getAllIngredients() || [];
+    if (!all.length) return [];
+
+    var qNorm = normalizeAscii(query || '');
+    if (!qNorm) {
+      var popularNames = [
+        'thit heo (nac)', 'thit bo', 'thit ga (uc)', 'tom su', 'trung ga',
+        'ca chua', 'hanh tim', 'toi', 'nuoc mam', 'dau hu', 'ca basa', 'rau muong'
+      ];
+      return all.slice().sort(function (a, b) {
+        var ap = popularNames.indexOf(normalizeAscii(a.name || ''));
+        var bp = popularNames.indexOf(normalizeAscii(b.name || ''));
+        if (ap !== -1 || bp !== -1) {
+          if (ap === -1) return 1;
+          if (bp === -1) return -1;
+          return ap - bp;
+        }
+        var au = Number(a.usageCount || 0);
+        var bu = Number(b.usageCount || 0);
+        if (au !== bu) return bu - au;
+        var av = (a.nutritionStatus === 'verified' || isFiniteNum(a.calories)) ? 1 : 0;
+        var bv = (b.nutritionStatus === 'verified' || isFiniteNum(b.calories)) ? 1 : 0;
+        if (av !== bv) return bv - av;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+      }).slice(0, maxItems);
+    }
+
+    var scored = [];
+    for (var i = 0; i < all.length; i++) {
+      var item = all[i];
+      if (!item || !item.name) continue;
+      var nameNorm = normalizeAscii(item.name);
+      var catNorm = normalizeAscii(item.category || '');
+      var aliases = Array.isArray(item.aliases) ? item.aliases : [];
+      var score = 0;
+      if (nameNorm === qNorm) score = 100;
+      else if (nameNorm.indexOf(qNorm) === 0) score = 80;
+      else if (nameNorm.indexOf(qNorm) !== -1) score = 60;
+      else {
+        for (var j = 0; j < aliases.length; j++) {
+          var aNorm = normalizeAscii(aliases[j]);
+          if (aNorm && aNorm.indexOf(qNorm) !== -1) {
+            score = 50;
+            break;
+          }
+        }
+        if (!score && catNorm && catNorm.indexOf(qNorm) !== -1) score = 30;
+      }
+      if (score > 0) {
+        scored.push({ item: item, score: score });
+      }
+    }
+    scored.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      return String(a.item.name || '').localeCompare(String(b.item.name || ''), 'vi');
+    });
+    return scored.slice(0, maxItems).map(function (s) { return s.item; });
+  }
+
   function closeDropdown(row) {
     if (!row) return;
     var dd = row.querySelector('.cm-ing-dropdown');
     if (dd) {
+      dd.hidden = true;
       dd.style.display = 'none';
       dd.innerHTML = '';
+    }
+    var toggle = row.querySelector('.cm-ing-toggle-btn');
+    if (toggle) {
+      toggle.classList.remove('is-open');
+      toggle.setAttribute('aria-expanded', 'false');
     }
     row._ddActiveIdx = -1;
     row._ddItems = [];
@@ -192,23 +269,34 @@
 
     if (!fields || !nameInput || !amountInput || !unitInput) return;
 
-    // Wrap name input for autocomplete dropdown positioning
+    // Wrap name input for custom styled autocomplete dropdown (disable ugly native datalist)
     var nameWrap = document.createElement('div');
     nameWrap.className = 'ingredient-name-wrap';
+    nameInput.removeAttribute('list');
     nameInput.setAttribute('autocomplete', 'off');
     fields.insertBefore(nameWrap, nameInput);
     nameWrap.appendChild(nameInput);
 
+    var toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'cm-ing-toggle-btn';
+    toggleBtn.setAttribute('aria-label', 'Mở gợi ý nguyên liệu');
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.title = 'Chọn nguyên liệu gợi ý';
+    toggleBtn.innerHTML = '<i class="fa-solid fa-chevron-down"></i>';
+    nameWrap.appendChild(toggleBtn);
+
     var dropdown = document.createElement('div');
     dropdown.className = 'cm-ing-dropdown';
     dropdown.setAttribute('role', 'listbox');
+    dropdown.hidden = true;
     dropdown.style.display = 'none';
     nameWrap.appendChild(dropdown);
 
-    // Wrap unit input with supported datalist & quick pills
+    // Wrap unit input with quick unit chips (no ugly native datalist bar)
     var unitWrap = document.createElement('div');
     unitWrap.className = 'ingredient-unit-wrap';
-    unitInput.setAttribute('list', 'cmSupportedUnitsList');
+    unitInput.removeAttribute('list');
     unitInput.setAttribute('autocomplete', 'off');
     unitInput.setAttribute('placeholder', 'Đơn vị (g, kg, ml, l)');
     fields.insertBefore(unitWrap, unitInput);
@@ -247,7 +335,7 @@
     feedback.className = 'ingredient-row__feedback';
     feedback.innerHTML =
       '<div class="ingredient-row__status-line">' +
-        '<span class="nutr-status-pill nutr-status-pill--idle"><i class="fa-solid fa-magnifying-glass"></i> Chưa liên kết DB</span>' +
+        '<span class="nutr-status-pill nutr-status-pill--idle"><i class="fa-solid fa-magnifying-glass"></i> Chưa liên kết dinh dưỡng</span>' +
         '<span class="nutr-source-hint"></span>' +
       '</div>' +
       '<div class="ingredient-row__macros"></div>' +
@@ -304,25 +392,34 @@
     row._ddItems = Array.isArray(items) ? items : [];
     row._ddActiveIdx = -1;
 
-    var html = '';
+    var qClean = String(query || '').trim();
+    var headerRight = stateInfo.loading
+      ? 'Đang tìm...'
+      : (qClean ? (row._ddItems.length + ' kết quả') : 'Gõ để lọc nhanh');
+    var html =
+      '<div class="cm-ing-dropdown__header">' +
+        '<span><i class="fa-solid fa-carrot"></i> ' + (qClean ? 'Gợi ý phù hợp' : 'Nguyên liệu phổ biến') + '</span>' +
+        '<span class="cm-ing-dropdown__hint">' + escapeText(headerRight) + '</span>' +
+      '</div>';
+
     if (stateInfo.loading) {
-      html = '<div class="cm-ing-dropdown__state"><i class="fa-solid fa-spinner fa-spin"></i> Đang tìm trong cơ sở dữ liệu...</div>';
+      html += '<div class="cm-ing-dropdown__state"><i class="fa-solid fa-spinner fa-spin"></i> Đang tìm kiếm nguyên liệu...</div>';
     } else if (stateInfo.error) {
-      html = '<div class="cm-ing-dropdown__state cm-ing-dropdown__state--error">' +
+      html += '<div class="cm-ing-dropdown__state cm-ing-dropdown__state--error">' +
         '<i class="fa-solid fa-triangle-exclamation"></i> ' + escapeText(stateInfo.error) +
         '</div>';
     } else if (row._ddItems.length > 0) {
-      html += row._ddItems.map(function (item, idx) {
-        var bUnit = item.baseUnit || 'g';
-        var kcalText = isFiniteNum(item.calories) ? (Math.round(Number(item.calories)) + ' kcal / 100' + bUnit) : 'Chưa có kcal';
-        var st = item.nutritionStatus || 'verified';
+      html += '<div class="cm-ing-dropdown__grid">' + row._ddItems.map(function (item, idx) {
+        var bUnit = item.baseUnit || item.base_unit || 'g';
+        var kcalText = isFiniteNum(item.calories) ? (Math.round(Number(item.calories)) + ' kcal / 100' + bUnit) : 'Chưa có calo';
+        var st = item.nutritionStatus || item.nutrition_status || 'verified';
         var badgeHtml = '';
         if (st === 'verified') {
-          badgeHtml = '<span class="cm-ing-dd-badge cm-ing-dd-badge--verified">DB chuẩn</span>';
+          badgeHtml = '<span class="cm-ing-dd-badge cm-ing-dd-badge--verified">Chuẩn</span>';
         } else if (st === 'pending_verification') {
-          badgeHtml = '<span class="cm-ing-dd-badge cm-ing-dd-badge--pending">AI chờ duyệt</span>';
+          badgeHtml = '<span class="cm-ing-dd-badge cm-ing-dd-badge--pending">Chờ duyệt</span>';
         } else {
-          badgeHtml = '<span class="cm-ing-dd-badge cm-ing-dd-badge--missing">Thiếu/Lỗi</span>';
+          badgeHtml = '<span class="cm-ing-dd-badge cm-ing-dd-badge--missing">Chưa đủ</span>';
         }
         return '<button type="button" class="cm-ing-dropdown__item" role="option" data-dd-idx="' + idx + '">' +
           '<div class="cm-ing-dropdown__title">' +
@@ -334,20 +431,26 @@
             '<span>' + escapeText(kcalText) + '</span>' +
           '</div>' +
         '</button>';
-      }).join('');
+      }).join('') + '</div>';
     } else {
-      html = '<div class="cm-ing-dropdown__empty">Không tìm thấy "' + escapeText(query) + '" trong DB sẵn có.</div>';
+      html += '<div class="cm-ing-dropdown__empty">Không tìm thấy "' + escapeText(qClean) + '" trong danh sách sẵn có.</div>';
     }
 
-    if (query && query.trim().length >= 2 && !stateInfo.loading) {
+    if (qClean.length >= 2 && !stateInfo.loading) {
       html += '<button type="button" class="cm-ing-dropdown__footer" data-dd-lookup="1">' +
         '<i class="fa-solid fa-wand-magic-sparkles"></i> ' +
-        '<span>Tra cứu dinh dưỡng cho "<strong>' + escapeText(query.trim()) + '</strong>"</span>' +
+        '<span>Tra cứu dinh dưỡng cho "<strong>' + escapeText(qClean) + '</strong>"</span>' +
       '</button>';
     }
 
     dd.innerHTML = html;
+    dd.hidden = false;
     dd.style.display = 'block';
+    var toggle = row.querySelector('.cm-ing-toggle-btn');
+    if (toggle) {
+      toggle.classList.add('is-open');
+      toggle.setAttribute('aria-expanded', 'true');
+    }
   }
 
   function updateDropdownHighlight(row) {
@@ -478,7 +581,7 @@
 
     // 1. Status pill
     var pillClass = 'nutr-status-pill--idle';
-    var pillHtml = '<i class="fa-solid fa-magnifying-glass"></i> Chưa liên kết DB';
+    var pillHtml = '<i class="fa-solid fa-magnifying-glass"></i> Chưa liên kết dinh dưỡng';
     var hintText = '';
 
     if (row._cmLookupLoading) {
@@ -492,12 +595,12 @@
       var st = meta.nutritionStatus || '';
       if (st === 'verified') {
         pillClass = 'nutr-status-pill--found';
-        pillHtml = '<i class="fa-solid fa-circle-check"></i> Đã xác thực DB';
-        if (meta.dataSource) hintText = meta.dataSource;
+        pillHtml = '<i class="fa-solid fa-circle-check"></i> Đã xác thực';
+        if (meta.dataSource) hintText = friendlyDataSource(meta.dataSource);
       } else if (st === 'pending_verification') {
         pillClass = 'nutr-status-pill--pending';
-        pillHtml = '<i class="fa-solid fa-wand-magic-sparkles"></i> AI gợi ý - Chờ Admin duyệt';
-        if (meta.dataSource) hintText = 'Nguồn: ' + meta.dataSource;
+        pillHtml = '<i class="fa-solid fa-wand-magic-sparkles"></i> AI gợi ý - Chờ duyệt';
+        if (meta.dataSource) hintText = 'Nguồn: ' + friendlyDataSource(meta.dataSource);
       } else if (meta.errorCode === 'NO_RELIABLE_SOURCE') {
         pillClass = 'nutr-status-pill--nosource';
         pillHtml = '<i class="fa-solid fa-circle-question"></i> Chưa có nguồn - thiếu dữ liệu';
@@ -798,12 +901,60 @@
     row._cmEventsBound = true;
 
     var nameInput = row.querySelector('.ingredient-name');
+    var toggleBtn = row.querySelector('.cm-ing-toggle-btn');
     var amountInput = row.querySelector('.ingredient-amount');
     var unitInput = row.querySelector('.ingredient-unit');
     var lookupBtn = row.querySelector('.ingredient-lookup-btn');
     var dropdown = row.querySelector('.cm-ing-dropdown');
 
+    function openSuggestions(rawQuery, fetchRemote) {
+      closeAllDropdowns(row);
+      var q = String(rawQuery || '').trim();
+      var localItems = getLocalSuggestions(q, 10);
+      if (localItems.length > 0 || !q) {
+        renderDropdown(ctx, row, localItems, q, {});
+      }
+      if (!fetchRemote || !q) return;
+      if (typeof CookMateStorage === 'undefined' || typeof CookMateStorage.searchIngredients !== 'function') {
+        if (!localItems.length) renderDropdown(ctx, row, [], q, {});
+        return;
+      }
+      var seq = (row._searchSeq || 0) + 1;
+      row._searchSeq = seq;
+      if (!localItems.length) {
+        renderDropdown(ctx, row, [], q, { loading: true });
+      }
+      CookMateStorage.searchIngredients(q, 12).then(function (data) {
+        if (row._searchSeq !== seq) return;
+        if (document.activeElement !== nameInput && !row._ddHover) return;
+        var remoteItems = (data && data.ingredients) || [];
+        renderDropdown(ctx, row, remoteItems.length ? remoteItems : localItems, q, {});
+      }).catch(function () {
+        if (row._searchSeq !== seq) return;
+        if (!localItems.length) {
+          renderDropdown(ctx, row, [], q, { error: 'Không tải được gợi ý — bạn vẫn có thể nhập thủ công.' });
+        }
+      });
+    }
+
+    if (toggleBtn && nameInput) {
+      toggleBtn.addEventListener('mousedown', function (e) {
+        e.preventDefault();
+        var isOpen = dropdown && dropdown.style.display === 'block';
+        if (isOpen) {
+          closeDropdown(row);
+        } else {
+          nameInput.focus();
+          openSuggestions(nameInput.value, Boolean(nameInput.value.trim()));
+        }
+      });
+    }
+
     if (nameInput) {
+      nameInput.addEventListener('focus', function () {
+        openSuggestions(nameInput.value, Boolean(nameInput.value.trim()));
+      });
+
       nameInput.addEventListener('input', function () {
         clearDuplicateFeedback(row);
         var val = nameInput.value.trim();
@@ -816,30 +967,19 @@
 
         clearTimeout(row._searchTimer);
         if (!val) {
-          closeDropdown(row);
+          openSuggestions('', false);
           return;
         }
+        // Hiển thị ngay kết quả cục bộ (0ms), sau đó đồng bộ thêm từ server
+        openSuggestions(val, false);
         row._searchTimer = setTimeout(function () {
           var q = nameInput.value.trim();
           if (!q) {
-            closeDropdown(row);
+            openSuggestions('', false);
             return;
           }
-          if (typeof CookMateStorage === 'undefined' || typeof CookMateStorage.searchIngredients !== 'function') {
-            return;
-          }
-          var seq = (row._searchSeq || 0) + 1;
-          row._searchSeq = seq;
-          renderDropdown(ctx, row, [], q, { loading: true });
-          CookMateStorage.searchIngredients(q, 12).then(function (data) {
-            if (row._searchSeq !== seq) return;
-            if (document.activeElement !== nameInput && !row._ddHover) return;
-            renderDropdown(ctx, row, (data && data.ingredients) || [], q, {});
-          }).catch(function () {
-            if (row._searchSeq !== seq) return;
-            renderDropdown(ctx, row, [], q, { error: 'Không tải được gợi ý DB — bạn vẫn có thể nhập thủ công.' });
-          });
-        }, 300);
+          openSuggestions(q, true);
+        }, 260);
       });
 
       nameInput.addEventListener('keydown', function (e) {

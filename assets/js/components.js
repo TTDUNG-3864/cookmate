@@ -203,7 +203,11 @@ var CookMateUI = {
 
     var detailUrl = (linkBase || getBasePath()) + 'pages/recipe-detail.html?id=' + recipe.id;
     var totalTime = (recipe.prepTime || 0) + (recipe.cookTime || 0);
-    var ratingVal = Number(recipe.rating || 4.8).toFixed(1);
+    var rawRating = Number(recipe.rating != null ? recipe.rating : 0);
+    if (!isFinite(rawRating) || rawRating < 0) rawRating = 0;
+    var ratingVal = rawRating.toFixed(1);
+    var ratingCount = Number(recipe.ratingCount != null ? recipe.ratingCount : (recipe.reviewCount != null ? recipe.reviewCount : 0));
+    if (!isFinite(ratingCount) || ratingCount < 0) ratingCount = 0;
     var viewsText = formatNumber(recipe.views || 0) + ' lượt xem';
 
     var html = '';
@@ -212,7 +216,7 @@ var CookMateUI = {
     // 1. Ảnh món ăn
     html += '<a href="' + detailUrl + '" class="recipe-card__image-link">';
     html += '<div class="recipe-card__image">';
-    html += '<img src="' + escapeHtml(imgSrc) + '" alt="' + escapeHtml(recipe.title) + '" data-category-id="' + catHint + '" onerror="handleImageError(this, \'' + catHint + '\')" loading="lazy">';
+    html += '<img src="' + escapeHtml(imgSrc) + '" alt="' + escapeHtml(recipe.title) + '" data-category-id="' + catHint + '" data-img-fallback="' + catHint + '" loading="lazy">';
     if (isFeatured) {
       html += '<span class="recipe-card__badge badge-featured"><i class="fa-solid fa-fire"></i> Nổi bật</span>';
     }
@@ -229,10 +233,27 @@ var CookMateUI = {
     html += '<h3 class="recipe-card__title"><a href="' + detailUrl + '">' + escapeHtml(recipe.title) + '</a></h3>';
     html += '<p class="recipe-card__desc">' + escapeHtml(truncateText(recipe.description, 80)) + '</p>';
 
+    if (options && options.showReasons && Array.isArray(recipe.reasons) && recipe.reasons.length > 0) {
+      var reasonItems = recipe.reasons.slice(0, 2).filter(function (r) {
+        return r && (r.label || typeof r === 'string');
+      });
+      if (reasonItems.length > 0) {
+        html += '<div class="recipe-card__reasons">';
+        reasonItems.forEach(function (r) {
+          var labelText = typeof r === 'string' ? r : r.label;
+          html += '<span class="recipe-card__reason-pill">' + escapeHtml(String(labelText || '')) + '</span>';
+        });
+        html += '</div>';
+      }
+    }
+
     // 3. Dòng sao đánh giá nằm ngay dưới mô tả ngắn
     html += '<div class="recipe-card__rating-line">';
-    html += '  <span class="rating-stars-wrap">' + renderStars(recipe.rating || 4.8) + '</span>';
+    html += '  <span class="rating-stars-wrap">' + renderStars(rawRating) + '</span>';
     html += '  <span class="rating-score-group"><strong class="rating-score">' + ratingVal + '</strong><span class="rating-max">/5</span></span>';
+    if (ratingCount > 0) {
+      html += '  <span class="rating-count">(' + ratingCount + ')</span>';
+    }
     html += '  <span class="rating-dot">•</span>';
     html += '  <span class="rating-count">' + viewsText + '</span>';
     html += '</div>';
@@ -261,7 +282,7 @@ var CookMateUI = {
 
     if (showActions) {
       html += '<button class="btn-favorite ' + (isFav ? 'is-favorite' : '') + '" ';
-      html += 'onclick="event.preventDefault(); event.stopPropagation(); toggleFavoriteFromCard(' + recipe.id + ', this)" ';
+      html += 'data-fav-recipe-id="' + recipe.id + '" ';
       html += 'title="' + (isFav ? 'Bỏ yêu thích' : 'Thêm yêu thích') + '" ';
       html += 'aria-label="' + (isFav ? 'Bỏ yêu thích' : 'Thêm yêu thích') + '">';
       html += '<i class="fa-' + (isFav ? 'solid' : 'regular') + ' fa-heart"></i>';
@@ -284,7 +305,8 @@ var CookMateUI = {
     var html = '';
     html += '<a href="' + url + '" class="category-card">';
     html += '<div class="category-card__image">';
-    html += '<img src="' + escapeHtml(catImg) + '" alt="' + escapeHtml(category.name) + '" data-category-id="' + escapeHtml(String(category.id || '')) + '" onerror="handleImageError(this, \'' + escapeHtml(String(category.id || '')) + '\')" loading="lazy">';
+    var catHint = escapeHtml(String(category.id || ''));
+    html += '<img src="' + escapeHtml(catImg) + '" alt="' + escapeHtml(category.name) + '" data-category-id="' + catHint + '" data-img-fallback="' + catHint + '" loading="lazy">';
     html += '<span class="category-card__badge"><i class="fa-solid ' + (category.icon || 'fa-utensils') + '"></i></span>';
     html += '</div>';
     html += '<div class="category-card__content">';
@@ -344,10 +366,12 @@ var CookMateUI = {
 
     var html = '<nav class="pagination" aria-label="Phân trang">';
 
+    var safeHandler = escapeHtml(String(onPageChange || ''));
+
     // Previous button
     html += '<button type="button" class="pagination__item pagination__prev ' + (currentPage === 1 ? 'disabled' : '') + '" ';
     if (currentPage > 1) {
-      html += 'onclick="' + onPageChange + '(' + (currentPage - 1) + ')"';
+      html += 'data-page-handler="' + safeHandler + '" data-page-num="' + (currentPage - 1) + '"';
     } else {
       html += 'disabled aria-disabled="true"';
     }
@@ -381,14 +405,14 @@ var CookMateUI = {
         var active = entry === currentPage;
         html += '<button type="button" class="pagination__item ' + (active ? 'active' : '') + '" '
           + (active ? 'aria-current="page" ' : '')
-          + 'onclick="' + onPageChange + '(' + entry + ')">' + entry + '</button>';
+          + 'data-page-handler="' + safeHandler + '" data-page-num="' + entry + '">' + entry + '</button>';
       }
     });
 
     // Next button
     html += '<button type="button" class="pagination__item pagination__next ' + (currentPage === totalPages ? 'disabled' : '') + '" ';
     if (currentPage < totalPages) {
-      html += 'onclick="' + onPageChange + '(' + (currentPage + 1) + ')"';
+      html += 'data-page-handler="' + safeHandler + '" data-page-num="' + (currentPage + 1) + '"';
     } else {
       html += 'disabled aria-disabled="true"';
     }
@@ -405,7 +429,8 @@ var CookMateUI = {
 
 function renderStars(rating) {
   var stars = '';
-  var num = Number(rating) || 0;
+  var num = Number(rating != null ? rating : 0);
+  if (!isFinite(num) || num < 0) num = 0;
   for (var i = 1; i <= 5; i++) {
     if (i <= Math.floor(num)) {
       stars += '<i class="fa-solid fa-star star-filled"></i>';
@@ -485,4 +510,81 @@ function clearAllErrors(form) {
     el.textContent = '';
     el.style.display = 'none';
   });
+}
+
+// ===================================================================
+// CSP-safe global delegated event handlers
+// ===================================================================
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function' && !window._cmGlobalDelegationBound) {
+  window._cmGlobalDelegationBound = true;
+
+  document.addEventListener('click', function (e) {
+    var target = e.target;
+    if (!target || !target.closest) return;
+
+    var favBtn = target.closest('[data-fav-recipe-id]');
+    if (favBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      var recipeId = Number(favBtn.getAttribute('data-fav-recipe-id'));
+      if (isFinite(recipeId) && typeof toggleFavoriteFromCard === 'function') {
+        toggleFavoriteFromCard(recipeId, favBtn);
+      }
+      return;
+    }
+
+    var pageBtn = target.closest('button[data-page-handler][data-page-num]');
+    if (pageBtn && !pageBtn.disabled) {
+      var handlerName = pageBtn.getAttribute('data-page-handler');
+      var pageNum = Number(pageBtn.getAttribute('data-page-num'));
+      if (handlerName && isFinite(pageNum)) {
+        var parts = handlerName.split('.');
+        var ctx = window;
+        for (var i = 0; i < parts.length; i++) {
+          if (parts[i] === 'window' && i === 0) continue;
+          ctx = ctx && ctx[parts[i]];
+        }
+        if (typeof ctx === 'function') {
+          ctx(pageNum);
+        }
+      }
+      return;
+    }
+
+    var actionEl = target.closest('[data-action]');
+    if (actionEl) {
+      var action = actionEl.getAttribute('data-action');
+      if (action === 'logout') {
+        e.preventDefault();
+        if (typeof handleLogout === 'function') {
+          handleLogout();
+        }
+        return;
+      }
+    }
+
+    var dismissEl = target.closest('[data-dismiss-modal]');
+    if (dismissEl) {
+      var modalId = dismissEl.getAttribute('data-dismiss-modal');
+      var modalNode = modalId ? document.getElementById(modalId) : null;
+      if (modalNode) modalNode.remove();
+    }
+  });
+
+  document.addEventListener('error', function (e) {
+    var target = e && e.target;
+    if (!target || target.tagName !== 'IMG') return;
+    if (target.hasAttribute('data-hide-on-error')) {
+      target.removeAttribute('data-hide-on-error');
+      target.style.display = 'none';
+      return;
+    }
+    if (target.hasAttribute('data-img-fallback')) {
+      var hint = target.getAttribute('data-img-fallback') || target.getAttribute('data-category-id') || '';
+      target.removeAttribute('data-img-fallback');
+      if (typeof handleImageError === 'function') {
+        handleImageError(target, hint);
+      }
+    }
+  }, true);
 }
